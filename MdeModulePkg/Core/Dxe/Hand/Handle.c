@@ -441,7 +441,6 @@ CoreInstallProtocolInterfaceNotify (
   PROTOCOL_ENTRY      *ProtEntry;
   IHANDLE             *Handle;
   EFI_STATUS          Status;
-  VOID                *ExistingInterface;
 
   //
   // returns EFI_INVALID_PARAMETER if InterfaceType is invalid.
@@ -465,7 +464,14 @@ CoreInstallProtocolInterfaceNotify (
   Handle = NULL;
 
   if (*UserHandle != NULL) {
-    Status = CoreHandleProtocol (*UserHandle, Protocol, (VOID **)&ExistingInterface);
+    Status = CoreOpenProtocol (
+               *UserHandle,
+               Protocol,
+               NULL,
+               gDxeCoreImageHandle,
+               NULL,
+               EFI_OPEN_PROTOCOL_TEST_PROTOCOL
+               );
     if (!EFI_ERROR (Status)) {
       return EFI_INVALID_PARAMETER;
     }
@@ -521,12 +527,6 @@ CoreInstallProtocolInterfaceNotify (
     InitializeListHead (&Handle->Protocols);
 
     //
-    // Initialize the Key to show that the handle has been created/modified
-    //
-    gHandleDatabaseKey++;
-    Handle->Key = gHandleDatabaseKey;
-
-    //
     // Add this handle to the list global list of all handles
     // in the system
     //
@@ -538,6 +538,12 @@ CoreInstallProtocolInterfaceNotify (
       goto Done;
     }
   }
+
+  //
+  // Initialize/update the Key to show that the handle has been created/modified
+  //
+  gHandleDatabaseKey++;
+  Handle->Key = gHandleDatabaseKey;
 
   //
   // Each interface that is added must be unique
@@ -1287,7 +1293,7 @@ Done:
     // Keep Interface unmodified in case of any Error
     // except EFI_ALREADY_STARTED and EFI_UNSUPPORTED.
     //
-    if (!EFI_ERROR (Status) || (Status == EFI_ALREADY_STARTED)) {
+    if ((!EFI_ERROR (Status) || (Status == EFI_ALREADY_STARTED)) && (Prot != NULL)) {
       //
       // According to above logic, if 'Prot' is NULL, then the 'Status' must be
       // EFI_UNSUPPORTED. Here the 'Status' is not EFI_UNSUPPORTED, so 'Prot'

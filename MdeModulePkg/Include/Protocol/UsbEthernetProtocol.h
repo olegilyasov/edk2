@@ -6,8 +6,7 @@
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 
-#ifndef USB_ETHERNET_PROTOCOL_H_
-#define USB_ETHERNET_PROTOCOL_H_
+#pragma once
 
 #define EDKII_USB_ETHERNET_PROTOCOL_GUID \
     {0x8d8969cc, 0xfeb0, 0x4303, {0xb2, 0x1a, 0x1f, 0x11, 0x6f, 0x38, 0x56, 0x43}}
@@ -17,10 +16,12 @@ typedef struct _EDKII_USB_ETHERNET_PROTOCOL EDKII_USB_ETHERNET_PROTOCOL;
 #define USB_CDC_CLASS          0x02
 #define USB_CDC_ACM_SUBCLASS   0x02
 #define USB_CDC_ECM_SUBCLASS   0x06
+#define USB_CDC_EEM_SUBCLASS   0x0C
 #define USB_CDC_NCM_SUBCLASS   0x0D
 #define USB_CDC_DATA_CLASS     0x0A
 #define USB_CDC_DATA_SUBCLASS  0x00
 #define USB_NO_CLASS_PROTOCOL  0x00
+#define USB_CDC_EEM_PROTOCOL   0x07
 #define USB_NCM_NTB_PROTOCOL   0x01
 #define USB_VENDOR_PROTOCOL    0xFF
 
@@ -876,5 +877,3 @@ struct _EDKII_USB_ETHERNET_PROTOCOL {
 };
 
 extern EFI_GUID  gEdkIIUsbEthProtocolGuid;
-
-#endif

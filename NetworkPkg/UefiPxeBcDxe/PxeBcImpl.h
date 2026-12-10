@@ -8,8 +8,7 @@
 
 **/
 
-#ifndef __EFI_PXEBC_IMPL_H__
-#define __EFI_PXEBC_IMPL_H__
+#pragma once
 
 #include <Uefi.h>
 
@@ -67,7 +66,6 @@ typedef struct _PXEBC_VIRTUAL_NIC       PXEBC_VIRTUAL_NIC;
 #define PXEBC_DAD_ADDITIONAL_DELAY  30000000   // 3 seconds
 #define PXEBC_MTFTP_TIMEOUT         4
 #define PXEBC_MTFTP_RETRIES         6
-#define PXEBC_DHCP_RETRIES          4          // refers to mPxeDhcpTimeout, also by PXE2.1 spec.
 #define PXEBC_MENU_MAX_NUM          24
 #define PXEBC_OFFER_MAX_NUM         16
 
@@ -225,5 +223,3 @@ struct _PXEBC_PRIVATE_DATA {
 extern EFI_PXE_BASE_CODE_PROTOCOL           gPxeBcProtocolTemplate;
 extern EFI_PXE_BASE_CODE_CALLBACK_PROTOCOL  gPxeBcCallBackTemplate;
 extern EFI_LOAD_FILE_PROTOCOL               gLoadFileProtocolTemplate;
-
-#endif

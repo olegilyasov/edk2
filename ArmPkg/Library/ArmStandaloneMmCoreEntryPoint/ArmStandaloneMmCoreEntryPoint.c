@@ -2,7 +2,7 @@
   Entry point to the Standalone MM Foundation when initialized during the SEC
   phase on ARM platforms
 
-  Copyright (c) 2017 - 2024, Arm Ltd. All rights reserved.<BR>
+  Copyright (c) 2017 - 2026, Arm Ltd. All rights reserved.<BR>
   SPDX-License-Identifier: BSD-2-Clause-Patent
 
   @par Glossary:
@@ -76,6 +76,7 @@ GetCommProtocol (
   EFI_STATUS    Status;
   UINT16        RequestMajorVersion;
   UINT16        RequestMinorVersion;
+  UINT32        CurrentVersion;
   UINT16        CurrentMajorVersion;
   UINT16        CurrentMinorVersion;
   ARM_SVC_ARGS  SvcArgs;
@@ -84,13 +85,13 @@ GetCommProtocol (
   RequestMinorVersion = ARM_FFA_MINOR_VERSION;
 
   Status = ArmFfaLibGetVersion (
-             RequestMajorVersion,
-             RequestMinorVersion,
-             &CurrentMajorVersion,
-             &CurrentMinorVersion
+             ARM_FFA_CREATE_VERSION (RequestMajorVersion, RequestMinorVersion),
+             &CurrentVersion
              );
   if (!EFI_ERROR (Status)) {
-    *CommProtocol = CommProtocolFfa;
+    *CommProtocol       = CommProtocolFfa;
+    CurrentMajorVersion = ARM_FFA_MAJOR_VERSION_GET (CurrentVersion);
+    CurrentMinorVersion = ARM_FFA_MINOR_VERSION_GET (CurrentVersion);
   } else {
     ZeroMem (&SvcArgs, sizeof (ARM_SVC_ARGS));
     SvcArgs.Arg0 = ARM_FID_SPM_MM_VERSION_AARCH32;
@@ -453,6 +454,25 @@ GetServiceType (
 }
 
 /**
+  Check whether the communication buffer belongs to the secure shared buffer.
+
+  @param  [in] CommBufferAddr   Address of the communication buffer.
+
+  @retval   TRUE                CommBufferAddr is in secure shared buffer.
+  @retval   FALSE               CommBufferAddr is outside the secure shared buffer.
+
+**/
+STATIC
+BOOLEAN
+IsSecureMmCommBufferAddr (
+  IN UINTN  CommBufferAddr
+  )
+{
+  return (CommBufferAddr >= mSCommBuffer->PhysicalStart) &&
+         (CommBufferAddr < (mSCommBuffer->PhysicalStart + mSCommBuffer->PhysicalSize));
+}
+
+/**
   Perform bounds check for the Ns and Secure Communication buffer.
 
   NOTE: We do not need to validate the Misc Communication buffer as
@@ -485,9 +505,7 @@ ValidateMmCommBufferAddr (
       (CommBufferAddr < NsCommBufferEnd))
   {
     CommBufferEnd = NsCommBufferEnd;
-  } else if ((CommBufferAddr >= mSCommBuffer->PhysicalStart) &&
-             (CommBufferAddr < SCommBufferEnd))
-  {
+  } else if (IsSecureMmCommBufferAddr (CommBufferAddr)) {
     CommBufferEnd = SCommBufferEnd;
   } else {
     return EFI_ACCESS_DENIED;
@@ -504,6 +522,10 @@ ValidateMmCommBufferAddr (
         &gEfiMmCommunicateHeaderV3Guid
         ))
   {
+    if (CommBufferRange < sizeof (EFI_MM_COMMUNICATE_HEADER_V3)) {
+      return EFI_ACCESS_DENIED;
+    }
+
     CommBufferHeaderV3 = (EFI_MM_COMMUNICATE_HEADER_V3 *)CommBufferAddr;
     Status             = SafeUint64Add (
                            CommBufferHeaderV3->MessageSize,
@@ -513,9 +535,21 @@ ValidateMmCommBufferAddr (
     if (EFI_ERROR (Status)) {
       return EFI_ACCESS_DENIED;
     }
+
+    if (BufferSize > CommBufferHeaderV3->BufferSize) {
+      return EFI_ACCESS_DENIED;
+    }
+
+    BufferSize = CommBufferHeaderV3->BufferSize;
   } else {
-    BufferSize = ((EFI_MM_COMMUNICATE_HEADER *)CommBufferAddr)->MessageLength +
-                 OFFSET_OF (EFI_MM_COMMUNICATE_HEADER, Data);
+    Status = SafeUint64Add (
+               ((EFI_MM_COMMUNICATE_HEADER *)CommBufferAddr)->MessageLength,
+               OFFSET_OF (EFI_MM_COMMUNICATE_HEADER, Data),
+               &BufferSize
+               );
+    if (EFI_ERROR (Status)) {
+      return EFI_ACCESS_DENIED;
+    }
   }
 
   Status = SafeUint64Add (
@@ -741,47 +775,99 @@ SetEventCompleteSvcArgs (
   if (CommProtocol == CommProtocolFfa) {
     FfaMsgInfo = CommData;
 
-    if (EFI_ERROR (Status)) {
-      EventCompleteSvcArgs->Arg0 = ARM_FID_FFA_ERROR;
-
+    /*
+     * Once StandaloneMm is entered via FFA_SEND_DIRECT_MSG/MSGv2, it must
+     * return via FFA_SEND_DIRECT_RESP/RESPv2.
+     *
+     * For ServiceTypeMmCommunication, protocol errors are returned through
+     * the communication buffer, so the handler itself should return
+     * EFI_SUCCESS (See the MmiMange()). There are, however, a few failure
+     * cases outside the handler, such as when no matching service handler
+     * is found. In such cases, FFA_SEND_DIRECT_RESP/RESPv2 can be
+     * constructed with ARM_SPM_MM_RET_* return code.
+     *
+     * For ServiceTypeMisc, however, the response, including any protocol
+     * error code and arguments, is returned directly through FfaArgs.
+     * Therefore, the handler is responsible for constructing FfaArgs and
+     * should return EFI_SUCCESS.
+     *
+     * The SPMC does not forward requests for unknown services to StandaloneMm,
+     * and StandaloneMm is not initialized if any service handler fails to
+     * register. Therefore, a failure reported by a ServiceTypeMisc handler
+     * is unexpected.
+     *
+     * In such a case, there is no generic way to construct FfaArgs for
+     * FFA_SEND_DIRECT_RESP/RESPv2. Call CpuDeadLoop() rather than returning
+     * an invalid response.
+     */
+    if (FfaMsgInfo->DirectMsgVersion == DirectMsgV1) {
       /*
-       * StandaloneMm is secure instance. So set as 0x00.
+       * DirectMsgV1 is only used for ServiceTypeMmCommunication:
+       *
+       *   - FFA_SEND_DIRECT_RESP:
+       *     x0 = ARM_FID_FFA_MSG_SEND_DIRECT_RESP
+       *     x1 = Source/Dest Partition Id.
+       *     x2 = 0x00
+       *     x3 = ARM_FID_SPM_MM_SP_EVENT_COMPLETE
+       *     x4 = ARM_SPM_MM_RET_*
        */
-      EventCompleteSvcArgs->Arg1 = 0x00;
-      EventCompleteSvcArgs->Arg2 = EfiStatusToFfaStatus (Status);
+      EventCompleteSvcArgs->Arg0 = ARM_FID_FFA_MSG_SEND_DIRECT_RESP;
+      EventCompleteSvcArgs->Arg3 = ARM_FID_SPM_MM_SP_EVENT_COMPLETE;
+      EventCompleteSvcArgs->Arg4 = EfiStatusToSpmMmStatus (Status);
     } else {
-      if (FfaMsgInfo->DirectMsgVersion == DirectMsgV1) {
-        EventCompleteSvcArgs->Arg0 = ARM_FID_FFA_MSG_SEND_DIRECT_RESP;
-        EventCompleteSvcArgs->Arg3 = ARM_FID_SPM_MM_SP_EVENT_COMPLETE;
-      } else {
-        EventCompleteSvcArgs->Arg0 = ARM_FID_FFA_MSG_SEND_DIRECT_RESP2;
+      EventCompleteSvcArgs->Arg0 = ARM_FID_FFA_MSG_SEND_DIRECT_RESP2;
 
-        if (FfaMsgInfo->ServiceType == ServiceTypeMisc) {
-          EventCompleteSvcArgs->Arg4  = mMiscMmCommunicateBuffer->DirectMsgArgs.Arg0;
-          EventCompleteSvcArgs->Arg5  = mMiscMmCommunicateBuffer->DirectMsgArgs.Arg1;
-          EventCompleteSvcArgs->Arg6  = mMiscMmCommunicateBuffer->DirectMsgArgs.Arg2;
-          EventCompleteSvcArgs->Arg7  = mMiscMmCommunicateBuffer->DirectMsgArgs.Arg3;
-          EventCompleteSvcArgs->Arg8  = mMiscMmCommunicateBuffer->DirectMsgArgs.Arg4;
-          EventCompleteSvcArgs->Arg9  = mMiscMmCommunicateBuffer->DirectMsgArgs.Arg5;
-          EventCompleteSvcArgs->Arg10 = mMiscMmCommunicateBuffer->DirectMsgArgs.Arg6;
-          EventCompleteSvcArgs->Arg11 = mMiscMmCommunicateBuffer->DirectMsgArgs.Arg7;
-          EventCompleteSvcArgs->Arg12 = mMiscMmCommunicateBuffer->DirectMsgArgs.Arg8;
-          EventCompleteSvcArgs->Arg13 = mMiscMmCommunicateBuffer->DirectMsgArgs.Arg9;
-          EventCompleteSvcArgs->Arg14 = mMiscMmCommunicateBuffer->DirectMsgArgs.Arg10;
-          EventCompleteSvcArgs->Arg15 = mMiscMmCommunicateBuffer->DirectMsgArgs.Arg11;
-          EventCompleteSvcArgs->Arg16 = mMiscMmCommunicateBuffer->DirectMsgArgs.Arg12;
-          EventCompleteSvcArgs->Arg17 = mMiscMmCommunicateBuffer->DirectMsgArgs.Arg13;
+      if (FfaMsgInfo->ServiceType == ServiceTypeMisc) {
+        /*
+         * This case occurs when StandaloneMm receives a direct request but
+         * has no registered service handler matching the service GUID.
+         * It likely indicates a configuration mismatch: the SPMC expects
+         * StandaloneMm to support the service, but StandaloneMm does not.
+         */
+        if (EFI_ERROR (Status)) {
+          DEBUG ((DEBUG_ERROR, "Error: ServiceTypeMisc, Status: %r\n", Status));
+          ASSERT (0);
+          CpuDeadLoop ();
         }
-      }
 
-      /*
-       * Swap source & dest partition id.
-       */
-      EventCompleteSvcArgs->Arg1 = PACK_PARTITION_ID_INFO (
-                                     FfaMsgInfo->DestPartId,
-                                     FfaMsgInfo->SourcePartId
-                                     );
+        EventCompleteSvcArgs->Arg4  = mMiscMmCommunicateBuffer->FfaArgs.Arg4;
+        EventCompleteSvcArgs->Arg5  = mMiscMmCommunicateBuffer->FfaArgs.Arg5;
+        EventCompleteSvcArgs->Arg6  = mMiscMmCommunicateBuffer->FfaArgs.Arg6;
+        EventCompleteSvcArgs->Arg7  = mMiscMmCommunicateBuffer->FfaArgs.Arg7;
+        EventCompleteSvcArgs->Arg8  = mMiscMmCommunicateBuffer->FfaArgs.Arg8;
+        EventCompleteSvcArgs->Arg9  = mMiscMmCommunicateBuffer->FfaArgs.Arg9;
+        EventCompleteSvcArgs->Arg10 = mMiscMmCommunicateBuffer->FfaArgs.Arg10;
+        EventCompleteSvcArgs->Arg11 = mMiscMmCommunicateBuffer->FfaArgs.Arg11;
+        EventCompleteSvcArgs->Arg12 = mMiscMmCommunicateBuffer->FfaArgs.Arg12;
+        EventCompleteSvcArgs->Arg13 = mMiscMmCommunicateBuffer->FfaArgs.Arg13;
+        EventCompleteSvcArgs->Arg14 = mMiscMmCommunicateBuffer->FfaArgs.Arg14;
+        EventCompleteSvcArgs->Arg15 = mMiscMmCommunicateBuffer->FfaArgs.Arg15;
+        EventCompleteSvcArgs->Arg16 = mMiscMmCommunicateBuffer->FfaArgs.Arg16;
+        EventCompleteSvcArgs->Arg17 = mMiscMmCommunicateBuffer->FfaArgs.Arg17;
+      } else {
+        /*
+         * ServiceTypeMmCommunication with DirectMsgV2:
+         *
+         *  - FFA_SEND_DIRECT_RESPv2:
+         *    x0 = ARM_FID_FFA_MSG_SEND_DIRECT_RESP
+         *    x1 = Source/Dest Partition Id.
+         *    x2 = 0x00 (SBZ)
+         *    x3 = 0x00 (SBZ)
+         *    x4 = ARM_FID_SPM_MM_SP_EVENT_COMPLETE
+         *    x5 = ARM_SPM_MM_RET_*
+         */
+        EventCompleteSvcArgs->Arg4 = ARM_FID_SPM_MM_SP_EVENT_COMPLETE;
+        EventCompleteSvcArgs->Arg5 = EfiStatusToSpmMmStatus (Status);
+      }
     }
+
+    /*
+     * Swap source & dest partition id.
+     */
+    EventCompleteSvcArgs->Arg1 = PACK_PARTITION_ID_INFO (
+                                   FfaMsgInfo->DestPartId,
+                                   FfaMsgInfo->SourcePartId
+                                   );
   } else {
     EventCompleteSvcArgs->Arg0 = ARM_FID_SPM_MM_SP_EVENT_COMPLETE;
     EventCompleteSvcArgs->Arg1 = EfiStatusToSpmMmStatus (Status);
@@ -808,23 +894,148 @@ InitializeMiscMmCommunicateBuffer (
 {
   ZeroMem (Buffer, sizeof (MISC_MM_COMMUNICATE_BUFFER));
 
-  Buffer->MessageLength       = sizeof (DIRECT_MSG_ARGS);
-  Buffer->DirectMsgArgs.Arg0  = EventSvcArgs->Arg4;
-  Buffer->DirectMsgArgs.Arg1  = EventSvcArgs->Arg5;
-  Buffer->DirectMsgArgs.Arg2  = EventSvcArgs->Arg6;
-  Buffer->DirectMsgArgs.Arg3  = EventSvcArgs->Arg7;
-  Buffer->DirectMsgArgs.Arg4  = EventSvcArgs->Arg8;
-  Buffer->DirectMsgArgs.Arg5  = EventSvcArgs->Arg9;
-  Buffer->DirectMsgArgs.Arg6  = EventSvcArgs->Arg10;
-  Buffer->DirectMsgArgs.Arg7  = EventSvcArgs->Arg11;
-  Buffer->DirectMsgArgs.Arg8  = EventSvcArgs->Arg12;
-  Buffer->DirectMsgArgs.Arg9  = EventSvcArgs->Arg13;
-  Buffer->DirectMsgArgs.Arg10 = EventSvcArgs->Arg14;
-  Buffer->DirectMsgArgs.Arg11 = EventSvcArgs->Arg15;
-  Buffer->DirectMsgArgs.Arg12 = EventSvcArgs->Arg16;
-  Buffer->DirectMsgArgs.Arg13 = EventSvcArgs->Arg17;
+  Buffer->MessageLength = sizeof (DIRECT_MSG_ARGS);
+
+  CopyMem (&Buffer->FfaArgs, EventSvcArgs, sizeof (ARM_FFA_ARGS));
 
   CopyGuid (&Buffer->HeaderGuid, ServiceGuid);
+}
+
+/**
+  Parse SPM-MM request from EventCompleteSvcArgs.
+
+  @param  [in]  EventCompleteSvcArgs   Pointer to the event completion arguments.
+  @param  [out] MmHandlerContext       MmHandlerContext.
+  @param  [out] CommBufferAddr         Request buffer address.
+
+  @retval EFI_SUCCESS                  Success.
+  @retval EFI_INVALID_PARAMETER        Invalid request.
+
+**/
+STATIC
+EFI_STATUS
+EFIAPI
+ParseSpmMmSvcRequest (
+  IN ARM_SVC_ARGS             *EventCompleteSvcArgs,
+  OUT ARM_MM_HANDLER_CONTEXT  *MmHandlerContext,
+  UINTN                       *CommBufferAddr
+  )
+{
+  SPM_MM_MSG_INFO  *SpmMmInfo;
+
+  /*
+   * Register Convention for SPM_MM
+   *   Arg0: ARM_SMC_ID_MM_COMMUNICATE
+   *   Arg1: Communication Buffer
+   *   Arg2: Size of Communication Buffer
+   *   Arg3: Cpu number where StandaloneMm running on.
+   *
+   *   See tf-a/services/std_svc/spm/spm_mm/spm_mm_main.c
+   */
+  if (EventCompleteSvcArgs->Arg0 != ARM_SMC_ID_MM_COMMUNICATE) {
+    DEBUG ((
+      DEBUG_ERROR,
+      "Error: Unrecognized SPM_MM Id: 0x%x\n",
+      EventCompleteSvcArgs->Arg0
+      ));
+    return EFI_INVALID_PARAMETER;
+  }
+
+  SpmMmInfo                = &MmHandlerContext->CtxData.SpmMmInfo;
+  *CommBufferAddr          = EventCompleteSvcArgs->Arg1;
+  SpmMmInfo->ServiceType   = ServiceTypeMmCommunication;
+  SpmMmInfo->SecureRequest = IsSecureMmCommBufferAddr (*CommBufferAddr);
+
+  return EFI_SUCCESS;
+}
+
+/**
+  Parse FF-A request from EventCompleteSvcArgs.
+
+  @param  [in]  EventCompleteSvcArgs   Pointer to the event completion arguments.
+  @param  [out] MmHandlerContext       MmHandlerContext.
+  @param  [out] CommBufferAddr         Request buffer address.
+
+  @retval EFI_SUCCESS                  Success.
+  @retval EFI_INVALID_PARAMETER        Invalid FF-A request.
+
+**/
+STATIC
+EFI_STATUS
+EFIAPI
+ParseFfaSvcRequest (
+  IN ARM_SVC_ARGS             *EventCompleteSvcArgs,
+  OUT ARM_MM_HANDLER_CONTEXT  *MmHandlerContext,
+  UINTN                       *CommBufferAddr
+  )
+{
+  FFA_MSG_INFO  *FfaMsgInfo;
+  SERVICE_TYPE  ServiceType;
+  EFI_GUID      ServiceGuid;
+  UINT64        Uuid[2];
+
+  MmHandlerContext->CommProtocol = CommProtocolFfa;
+
+  /*
+   * Register Convention for FF-A
+   *   Arg0: ARM_FID_FFA_MSG_SEND_DIRECT_REQ/REQ2
+   *   Arg1: Sender and Receiver endpoint IDs.
+   *   Arg2: Message Flags for ARM_FID_FFA_MSG_SEND_DIRECT_REQ
+   *         Low 8 bytes of UUID for ARM_FID_FFA_MSG_SEND_DIRECT_REQ2
+   *   Arg3: Implementation Defined for ARM_FID_FFA_MSG_SEND_DIRECT_REQ
+   *         High 8 bytes of UUID for ARM_FID_FFA_MSG_SEND_DIRECT_REQ2
+   *   Others: Implementation Defined.
+   *
+   *   See Arm Firmware Framework for Arm A-Profile for detail.
+   */
+
+  FfaMsgInfo               = &MmHandlerContext->CtxData.FfaMsgInfo;
+  FfaMsgInfo->SourcePartId = GET_SOURCE_PARTITION_ID (EventCompleteSvcArgs->Arg1);
+  FfaMsgInfo->DestPartId   = GET_DEST_PARTITION_ID (EventCompleteSvcArgs->Arg1);
+
+  if (EventCompleteSvcArgs->Arg0 == ARM_FID_FFA_MSG_SEND_DIRECT_REQ) {
+    FfaMsgInfo->DirectMsgVersion = DirectMsgV1;
+    ServiceType                  = ServiceTypeMmCommunication;
+  } else if (EventCompleteSvcArgs->Arg0 == ARM_FID_FFA_MSG_SEND_DIRECT_REQ2) {
+    FfaMsgInfo->DirectMsgVersion = DirectMsgV2;
+    Uuid[0]                      = EventCompleteSvcArgs->Arg2;
+    Uuid[1]                      = EventCompleteSvcArgs->Arg3;
+    ConvertUuidToGuid ((GUID *)Uuid, &ServiceGuid);
+    ServiceType = GetServiceType (&ServiceGuid);
+  } else {
+    DEBUG ((
+      DEBUG_ERROR,
+      "Error: Unrecognized FF-A Id: 0x%x\n",
+      EventCompleteSvcArgs->Arg0
+      ));
+    return EFI_INVALID_PARAMETER;
+  }
+
+  FfaMsgInfo->ServiceType = ServiceType;
+
+  if (ServiceType == ServiceTypeMmCommunication) {
+    if (FfaMsgInfo->DirectMsgVersion == DirectMsgV1) {
+      *CommBufferAddr = EventCompleteSvcArgs->Arg3;
+    } else {
+      *CommBufferAddr = EventCompleteSvcArgs->Arg4;
+    }
+  } else if (ServiceType == ServiceTypeMisc) {
+    /*
+     * In case of Misc service, generate mm communication header
+     * to dispatch service via StandaloneMmCore.
+     */
+    InitializeMiscMmCommunicateBuffer (
+      EventCompleteSvcArgs,
+      &ServiceGuid,
+      mMiscMmCommunicateBuffer
+      );
+    *CommBufferAddr = (UINTN)mMiscMmCommunicateBuffer;
+  } else {
+    DEBUG ((DEBUG_ERROR, "Error: Invalid FF-A Service...\n"));
+    return EFI_INVALID_PARAMETER;
+  }
+
+  return EFI_SUCCESS;
 }
 
 /**
@@ -847,13 +1058,11 @@ DelegatedEventLoop (
   IN ARM_SVC_ARGS                       *EventCompleteSvcArgs
   )
 {
-  EFI_STATUS    Status;
-  UINT64        Uuid[2];
-  VOID          *CommData;
-  FFA_MSG_INFO  FfaMsgInfo;
-  EFI_GUID      ServiceGuid;
-  SERVICE_TYPE  ServiceType;
-  UINTN         CommBufferAddr;
+  EFI_STATUS              Status;
+  VOID                    *CommData;
+  SERVICE_TYPE            ServiceType;
+  UINTN                   CommBufferAddr;
+  ARM_MM_HANDLER_CONTEXT  MmHandlerContext;
 
   CommData = NULL;
 
@@ -872,88 +1081,31 @@ DelegatedEventLoop (
     DEBUG ((DEBUG_INFO, "X6 :  0x%x\n", (UINT32)EventCompleteSvcArgs->Arg6));
     DEBUG ((DEBUG_INFO, "X7 :  0x%x\n", (UINT32)EventCompleteSvcArgs->Arg7));
 
+    MmHandlerContext.CommProtocol = CommProtocol;
+
     if (CommProtocol == CommProtocolFfa) {
-      /*
-       * Register Convention for FF-A
-       *   Arg0: ARM_FID_FFA_MSG_SEND_DIRECT_REQ/REQ2
-       *   Arg1: Sender and Receiver endpoint IDs.
-       *   Arg2: Message Flags for ARM_FID_FFA_MSG_SEND_DIRECT_REQ
-       *         Low 8 bytes of UUID for ARM_FID_FFA_MSG_SEND_DIRECT_REQ2
-       *   Arg3: Implementation Defined for ARM_FID_FFA_MSG_SEND_DIRECT_REQ
-       *         High 8 bytes of UUID for ARM_FID_FFA_MSG_SEND_DIRECT_REQ2
-       *   Others: Implementation Defined.
-       *
-       *   See Arm Firmware Framework for Arm A-Profile for detail.
-       */
-      FfaMsgInfo.SourcePartId = GET_SOURCE_PARTITION_ID (EventCompleteSvcArgs->Arg1);
-      FfaMsgInfo.DestPartId   = GET_DEST_PARTITION_ID (EventCompleteSvcArgs->Arg1);
-      CommData                = &FfaMsgInfo;
-
-      if (EventCompleteSvcArgs->Arg0 == ARM_FID_FFA_MSG_SEND_DIRECT_REQ) {
-        FfaMsgInfo.DirectMsgVersion = DirectMsgV1;
-        ServiceType                 = ServiceTypeMmCommunication;
-      } else if (EventCompleteSvcArgs->Arg0 == ARM_FID_FFA_MSG_SEND_DIRECT_REQ2) {
-        FfaMsgInfo.DirectMsgVersion = DirectMsgV2;
-        Uuid[0]                     = EventCompleteSvcArgs->Arg2;
-        Uuid[1]                     = EventCompleteSvcArgs->Arg3;
-        ConvertUuidToGuid ((GUID *)Uuid, &ServiceGuid);
-        ServiceType = GetServiceType (&ServiceGuid);
-      } else {
-        Status = EFI_INVALID_PARAMETER;
-        DEBUG ((
-          DEBUG_ERROR,
-          "Error: Unrecognized FF-A Id: 0x%x\n",
-          EventCompleteSvcArgs->Arg0
-          ));
+      Status = ParseFfaSvcRequest (
+                 EventCompleteSvcArgs,
+                 &MmHandlerContext,
+                 &CommBufferAddr
+                 );
+      if (EFI_ERROR (Status)) {
         goto ExitHandler;
       }
 
-      FfaMsgInfo.ServiceType = ServiceType;
-
-      if (ServiceType == ServiceTypeMmCommunication) {
-        if (FfaMsgInfo.DirectMsgVersion == DirectMsgV1) {
-          CommBufferAddr = EventCompleteSvcArgs->Arg3;
-        } else {
-          CommBufferAddr = EventCompleteSvcArgs->Arg4;
-        }
-      } else if (ServiceType == ServiceTypeMisc) {
-        /*
-         * In case of Misc service, generate mm communication header
-         * to dispatch service via StandaloneMmCore.
-         */
-        InitializeMiscMmCommunicateBuffer (
-          EventCompleteSvcArgs,
-          &ServiceGuid,
-          mMiscMmCommunicateBuffer
-          );
-        CommBufferAddr = (UINTN)mMiscMmCommunicateBuffer;
-      } else {
-        Status = EFI_INVALID_PARAMETER;
-        DEBUG ((DEBUG_ERROR, "Error: Invalid FF-A Service...\n"));
-        goto ExitHandler;
-      }
+      ServiceType = MmHandlerContext.CtxData.FfaMsgInfo.ServiceType;
+      CommData    = &MmHandlerContext.CtxData.FfaMsgInfo;
     } else if (CommProtocol == CommProtocolSpmMm) {
-      /*
-       * Register Convention for SPM_MM
-       *   Arg0: ARM_SMC_ID_MM_COMMUNICATE
-       *   Arg1: Communication Buffer
-       *   Arg2: Size of Communication Buffer
-       *   Arg3: Cpu number where StandaloneMm running on.
-       *
-       *   See tf-a/services/std_svc/spm/spm_mm/spm_mm_main.c
-       */
-      if (EventCompleteSvcArgs->Arg0 != ARM_SMC_ID_MM_COMMUNICATE) {
-        Status = EFI_INVALID_PARAMETER;
-        DEBUG ((
-          DEBUG_ERROR,
-          "Error: Unrecognized SPM_MM Id: 0x%x\n",
-          EventCompleteSvcArgs->Arg0
-          ));
+      Status = ParseSpmMmSvcRequest (
+                 EventCompleteSvcArgs,
+                 &MmHandlerContext,
+                 &CommBufferAddr
+                 );
+      if (EFI_ERROR (Status)) {
         goto ExitHandler;
       }
 
-      CommBufferAddr = EventCompleteSvcArgs->Arg1;
-      ServiceType    = ServiceTypeMmCommunication;
+      ServiceType = MmHandlerContext.CtxData.SpmMmInfo.ServiceType;
     }
 
     if (ServiceType == ServiceTypeMmCommunication) {
@@ -968,7 +1120,7 @@ DelegatedEventLoop (
       }
     }
 
-    Status = CpuDriverEntryPoint ((UINTN)ServiceType, CommBufferAddr);
+    Status = CpuDriverEntryPoint (&MmHandlerContext, CommBufferAddr);
     if (EFI_ERROR (Status)) {
       DEBUG ((
         DEBUG_ERROR,
@@ -1030,6 +1182,7 @@ CEntryPoint (
   EFI_CONFIGURATION_TABLE             *ConfigurationTable;
   UINTN                               Idx;
   EFI_MMRAM_HOB_DESCRIPTOR_BLOCK      *MmramRangesHob;
+  UINT64                              CommBufferEnd;
 
   CpuDriverEntryPoint = NULL;
 
@@ -1097,9 +1250,8 @@ CEntryPoint (
              ImageBase,
              SectionHeaderOffset,
              NumberOfSections,
-             ArmSetMemoryRegionNoExec,
-             ArmSetMemoryRegionReadOnly,
-             ArmClearMemoryRegionReadOnly
+             ArmSetMemoryRegionReadOnlyPerm,
+             ArmSetMemoryRegionReadWritePerm
              );
   if (EFI_ERROR (Status)) {
     goto finish;
@@ -1107,8 +1259,7 @@ CEntryPoint (
 
   if (ImageContext.ImageAddress != (UINTN)TeData) {
     ImageContext.ImageAddress = (UINTN)TeData;
-    ArmSetMemoryRegionNoExec (ImageBase, SIZE_4KB);
-    ArmClearMemoryRegionReadOnly (ImageBase, SIZE_4KB);
+    ArmSetMemoryRegionReadWritePerm (ImageBase, SIZE_4KB);
 
     Status = PeCoffLoaderRelocateImage (&ImageContext);
     ASSERT_EFI_ERROR (Status);
@@ -1163,6 +1314,16 @@ CEntryPoint (
     goto finish;
   }
 
+  Status = SafeUint64Add (
+             mNsCommBuffer->PhysicalStart,
+             mNsCommBuffer->PhysicalSize,
+             &CommBufferEnd
+             );
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "Error: Non-secure communication buffer range overflows.\n"));
+    goto finish;
+  }
+
   //
   // The base and size of buffer shared with
   // privileged Secure world software is in PeiMmramMemoryReservedGuid Hob.
@@ -1184,6 +1345,16 @@ CEntryPoint (
   }
 
   mSCommBuffer = &MmramRangesHob->Descriptor[MMRAM_DESC_IDX_SECURE_SHARED_BUFFER];
+
+  Status = SafeUint64Add (
+             mSCommBuffer->PhysicalStart,
+             mSCommBuffer->PhysicalSize,
+             &CommBufferEnd
+             );
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "Error: Secure communication buffer range overflows.\n"));
+    goto finish;
+  }
 
   //
   // Find out cpu driver entry point used in DelegatedEventLoop

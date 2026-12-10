@@ -1,5 +1,5 @@
 //
-//  Copyright (c) 2011-2013, ARM Limited. All rights reserved.
+//  Copyright (c) 2011-2026, ARM Limited. All rights reserved.
 //  Copyright (c) 2015-2016, Linaro Limited. All rights reserved.
 //
 //  SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -15,16 +15,27 @@ ASM_FUNC(_ModuleEntryPoint)
   // by the platform.
   //
   cbnz  x0, 0f
-  ldr   x0, PcdGet64 (PcdDeviceTreeInitialBaseAddress)
+  LDR_LIT(x0, PcdGet64 (PcdDeviceTreeInitialBaseAddress))
 
 0:mov   x28, x0             // preserve DTB pointer
   mov   x27, x1             // preserve base of image pointer
+
+  // The TPIDR_EL0 register is used to store the HobList pointer.
+  // The register value is unknown at reset, so clear the register
+  // to prevent early callers of GetHobList(), i.e. before the HOB list
+  // has been setup in PrePiMain() from getting an invalid value.
+  msr   tpidr_el0, xzr
 
   // Enable Floating Point. This needs to be done before entering C code, which
   // may use FP/SIMD registers.
   bl    ArmEnableVFP
 
   bl    ASM_PFX(DiscoverDramFromDt)
+
+  // Use the temporary stack set up by DiscoverDramFromDt
+  // to determine whether we are in a Realm. If so,
+  // configure System Memory as Protected RAM.
+  bl    ASM_PFX(ArmCcaConfigureSystemMemory)
 
   // Get ID of this CPU in Multicore system
   bl    ASM_PFX(ArmReadMpidr)
@@ -36,13 +47,13 @@ ASM_FUNC(_ModuleEntryPoint)
 // at the top of the DRAM)
 _SetupStackPosition:
   // Compute Top of System Memory
-  ldr   x1, PcdGet64 (PcdSystemMemoryBase)
-  ldr   x2, PcdGet64 (PcdSystemMemorySize)
+  LDR_LIT(x1, PcdGet64 (PcdSystemMemoryBase))
+  LDR_LIT(x2, PcdGet64 (PcdSystemMemorySize))
   sub   x2, x2, #1
   add   x1, x1, x2      // x1 = SystemMemoryTop = PcdSystemMemoryBase + PcdSystemMemorySize
 
   // Calculate Top of the Firmware Device
-  ldr   x2, PcdGet64 (PcdFdBaseAddress)
+  LDR_LIT(x2, PcdGet64 (PcdFdBaseAddress))
   MOV32 (w3, FixedPcdGet32 (PcdFdSize) - 1)
   add   x3, x3, x2      // x3 = FdTop = PcdFdBaseAddress + PcdFdSize
 
@@ -120,7 +131,7 @@ ASM_PFX(DiscoverDramFromDt):
   // The base of the runtime image has been preserved in x27. Check whether
   // the expected magic number can be found in the header.
   //
-  ldr   w8, .LArm64LinuxMagic
+  LDR_LIT_TMP(w8, .LArm64LinuxMagic, x8)
   ldr   w9, [x27, #0x38]
   cmp   w8, w9
   bne   .Lout

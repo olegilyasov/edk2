@@ -31,6 +31,7 @@
 
 [Sources]
   PeiDxeMemEncryptSevLibInternal.c
+  PeiDxeMemEncryptSevLibInternal.h
   PeiMemEncryptSevLibInternal.c
 
 [Sources.X64]
@@ -53,6 +54,9 @@
   PcdLib
   CcExitLib
   AmdSvsmLib
+
+[Guids]
+  gEfiIgvmDataHobGuid
 
 [FeaturePcd]
   gUefiOvmfPkgTokenSpaceGuid.PcdSmmSmramRequire

@@ -35,11 +35,14 @@
   BaseLib
   BaseMemoryLib
   DebugLib
+  PeCoffLib
   PrePiHobListPointerLib
 
 [Guids]
   gEfiHobMemoryAllocModuleGuid
   gEfiHobMemoryAllocStackGuid
+  gEfiMemoryTypeInformationGuid
+  gZeroGuid
 
 [FixedPcd.common]
   gEmbeddedTokenSpaceGuid.PcdMemoryTypeEfiACPIReclaimMemory
@@ -51,3 +54,5 @@
 [FeaturePcd]
   gEmbeddedTokenSpaceGuid.PcdPrePiProduceMemoryTypeInformationHob
 
+[Protocols]
+  gPeCoffLoaderProtocolGuid ## PRODUCES

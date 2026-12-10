@@ -2,20 +2,23 @@
 
   Copyright (c) 2017 - 2024, Arm Limited. All rights reserved.
   Copyright (c) 2024 Advanced Micro Devices, Inc. All rights reserved.
+  Copyright (c) 2026, Loongson Technology Corporation Limited. All rights reserved.<BR>
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 
   @par Glossary:
     - Cm or CM   - Configuration Manager
+    - Hii or HII - Human Interface Infrastructure
     - Obj or OBJ - Object
     - X64 or x64 - X64 Architecture
 **/
 
-#ifndef CONFIGURATION_MANAGER_OBJECT_H_
-#define CONFIGURATION_MANAGER_OBJECT_H_
+#pragma once
 
 #include <ArchCommonNameSpaceObjects.h>
 #include <ArmNameSpaceObjects.h>
+#include <LoongArch64NameSpaceObjects.h>
+#include <RiscVNameSpaceObjects.h>
 #include <StandardNameSpaceObjects.h>
 #include <X64NameSpaceObjects.h>
 
@@ -36,6 +39,9 @@ Bits: [31:28] - Name Space ID
                 0001 - Arch Common
                 0010 - ARM
                 0011 - X64
+                0100 - RISC-V
+                0101 - LoongArch64
+                1110 - Hii Forms
                 1111 - Custom/OEM
                 All other values are reserved.
 
@@ -54,6 +60,7 @@ Object ID's in the Standard Namespace:
   0 - Configuration Manager Revision
   1 - ACPI Table List
   2 - SMBIOS Table List
+  3 - HII Forms List
 
 Object ID's in the Arch Common Namespace:
    See EARCH_COMMON_OBJECT_ID.
@@ -88,7 +95,10 @@ typedef enum ObjectNameSpaceID {
   EObjNameSpaceArchCommon,        ///< Arch Common Objects Namespace
   EObjNameSpaceArm,               ///< ARM Objects Namespace
   EObjNameSpaceX64,               ///< X64 Objects Namespace
-  EObjNameSpaceOem = 0xF,         ///< OEM Objects Namespace
+  EObjNameSpaceRiscV,             ///< RISC-V Objects Namespace
+  EObjNameSpaceLoongArch64,       ///< LoongArch64 Objects Namespace
+  EObjNameSpaceHiiForms = 0xE,    ///< Hii Forms Objects Namespace
+  EObjNameSpaceOem      = 0xF,    ///< OEM Objects Namespace
   EObjNameSpaceMax,
 } EOBJECT_NAMESPACE_ID;
 
@@ -164,6 +174,26 @@ typedef struct CmObjDescriptor {
           (CREATE_CM_OBJECT_ID (EObjNameSpaceArm, ObjectId))
 
 /** This macro returns a Configuration Manager Object ID
+    in the RISC-V Object Namespace.
+
+  @param [in] ObjectId    The Object ID.
+
+  @retval Returns an RISC-V Configuration Manager Object ID.
+**/
+#define CREATE_CM_RISCV_OBJECT_ID(ObjectId) \
+          (CREATE_CM_OBJECT_ID (EObjNameSpaceRiscV, ObjectId))
+
+/** This macro returns a Configuration Manager Object ID
+    in the LoongArch64 Object Namespace.
+
+  @param [in] ObjectId    The Object ID.
+
+  @retval Returns a LoongArch64 Configuration Manager Object ID.
+**/
+#define CREATE_CM_LOONGARCH64_OBJECT_ID(ObjectId) \
+          (CREATE_CM_OBJECT_ID (EObjNameSpaceLoongArch64, ObjectId))
+
+/** This macro returns a Configuration Manager Object ID
     in the Arch Common Object Namespace.
 
   @param [in] ObjectId    The Object ID.
@@ -192,5 +222,3 @@ typedef struct CmObjDescriptor {
 **/
 #define CREATE_CM_X64_OBJECT_ID(ObjectId) \
           (CREATE_CM_OBJECT_ID (EObjNameSpaceX64, ObjectId))
-
-#endif // CONFIGURATION_MANAGER_OBJECT_H_

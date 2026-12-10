@@ -7,8 +7,7 @@
 
 **/
 
-#ifndef MM_CPU_DRIVER_H_
-#define MM_CPU_DRIVER_H_
+#pragma once
 
 #include <Protocol/MmCommunication2.h>
 #include <Protocol/MmConfiguration.h>
@@ -30,14 +29,25 @@ extern EFI_MM_CPU_PROTOCOL  mMmCpuState;
 //
 // MM event handling specific declarations
 //
-extern EFI_MM_COMMUNICATE_HEADER      *gGuidedEventContext;
 extern EFI_MM_CONFIGURATION_PROTOCOL  mMmConfig;
+
+//
+// On ARM platforms every event is expected to have a GUID associated with
+// it. It will be used by the MM Entry point to find the handler for the
+// event. It will either be populated in a EFI_MM_COMMUNICATE_HEADER by the
+// caller of the event (e.g. MM_COMMUNICATE SMC) or by the CPU driver
+// (e.g. during an asynchronous event). In either case, this context is
+// maintained in single global variable because StandaloneMm is UP-migratable
+// (which means it cannot run concurrently)
+//
+extern EFI_MM_COMMUNICATE_HEADER  *mGuidedEventContext;
+extern UINT64                     mGuidedEventContextSize;
 
 /**
   The PI Standalone MM entry point for the CPU driver.
 
-  @param  [in] EventId            The event Id.
-  @param  [in] CommBufferAddr     Address of the communication buffer.
+  @param  [in] MmHandlerContext     Arm specific Mm handler context.
+  @param  [in] CommBufferAddr       Address of the communication buffer.
 
   @retval   EFI_SUCCESS             Success.
   @retval   EFI_INVALID_PARAMETER   A parameter was invalid.
@@ -47,8 +57,8 @@ extern EFI_MM_CONFIGURATION_PROTOCOL  mMmConfig;
 **/
 EFI_STATUS
 PiMmStandaloneMmCpuDriverEntry (
-  IN UINTN  EventId,
-  IN UINTN  CommBufferAddr
+  IN CONST ARM_MM_HANDLER_CONTEXT  *MmHandlerContext,
+  IN UINTN                         CommBufferAddr
   );
 
 /**
@@ -75,5 +85,3 @@ PiMmCpuTpFwRootMmiHandler (
   IN OUT VOID        *CommBuffer      OPTIONAL,
   IN OUT UINTN       *CommBufferSize  OPTIONAL
   );
-
-#endif /* MM_CPU_DRIVER_H_ */

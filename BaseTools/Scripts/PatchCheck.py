@@ -126,7 +126,7 @@ class CommitMessageCheck:
                 self.check_change_id_format()
         self.report_message_result()
 
-    url = 'https://github.com/tianocore/tianocore.github.io/wiki/Commit-Message-Format'
+    url = 'https://www.tianocore.org/tianocore-wiki.github.io/development/contribution-guides/commit_message_format.html'
 
     def report_message_result(self):
         if Verbose.level < Verbose.NORMAL:
@@ -224,6 +224,9 @@ class CommitMessageCheck:
             elif num_found != len(updated_packages):
                 self.error("Subject line not in \"package,package: description\" format!")
 
+        if self.subject.endswith('.'):
+            self.error("Subject line should not end with a period")
+
     def check_signed_off_by(self):
         sob='Signed-off-by'
         if self.msg.find(sob) < 0:
@@ -311,6 +314,7 @@ class CommitMessageCheck:
                 not lines[i].startswith('Reported-by:') and
                 not lines[i].startswith('Suggested-by:') and
                 not lines[i].startswith('Signed-off-by:') and
+                not lines[i].startswith('Co-authored-by:') and
                 not lines[i].startswith('Cc:')):
                 #
                 # Print a warning if body line is longer than 75 characters
@@ -363,6 +367,7 @@ class GitDiffCheck:
         self.lines = diff.splitlines(True)
         self.count = len(self.lines)
         self.line_num = 0
+        self.file_line_num = None
         self.state = START
         self.new_bin = []
         while self.line_num < self.count and self.format_ok:
@@ -440,8 +445,13 @@ class GitDiffCheck:
             self.line_num += 1
         elif self.state == PRE_PATCH:
             if line.startswith('@@ '):
-                self.state = PATCH
-                self.binary = False
+                match = self.hunk_re.match(line)
+                if match is None:
+                    self.format_error("couldn't parse diff hunk marker")
+                else:
+                    self.file_line_num = int(match.group(1))
+                    self.state = PATCH
+                    self.binary = False
             elif line.startswith('GIT binary patch') or \
                  line.startswith('Binary files'):
                 self.state = PATCH
@@ -469,12 +479,15 @@ class GitDiffCheck:
                 pass
             elif line.startswith('+'):
                 self.check_added_line(line[1:])
+                self.file_line_num += 1
             elif line.startswith('\r\n'):
                 pass
             elif line.startswith(r'\ No newline '):
                 pass
             elif not line.startswith(' '):
                 self.format_error("unexpected patch line")
+            else:
+                self.file_line_num += 1
             self.line_num += 1
 
     pre_patch_prefixes = (
@@ -499,11 +512,13 @@ class GitDiffCheck:
                    ''',
                    re.VERBOSE)
 
+    hunk_re = re.compile(r'^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@')
+
     def added_line_error(self, msg, line):
         lines = [ msg ]
         if self.filename is not None:
             lines.append('File: ' + self.filename)
-        lines.append('Line ' + str(self.line_num) + ': ' + line)
+        lines.append('Line ' + str(self.file_line_num) + ': ' + line)
 
         self.error(*lines)
 

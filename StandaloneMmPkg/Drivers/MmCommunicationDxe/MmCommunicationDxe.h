@@ -5,8 +5,7 @@
 
 **/
 
-#ifndef MM_COMMUNICATION_DXE_H_
-#define MM_COMMUNICATION_DXE_H_
+#pragma once
 
 #include <PiDxe.h>
 
@@ -20,6 +19,7 @@
 #include <Library/MemoryAllocationLib.h>
 #include <Library/UefiRuntimeLib.h>
 #include <Library/ReportStatusCodeLib.h>
+#include <Library/SafeIntLib.h>
 
 #include <Protocol/SmmControl2.h>
 #include <Protocol/MmCommunication3.h>
@@ -138,5 +138,3 @@ MmVirtualAddressChangeEvent (
   IN EFI_EVENT  Event,
   IN VOID       *Context
   );
-
-#endif

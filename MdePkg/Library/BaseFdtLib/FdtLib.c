@@ -2,6 +2,9 @@
   Flattened Device Tree Library.
 
   Copyright (c) 2023, Intel Corporation. All rights reserved.<BR>
+  Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries. All rights reserved.<BR>
+  Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.<BR>
+
   SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
@@ -430,6 +433,80 @@ FdtStringListContains (
 }
 
 /**
+  Returns the number of strings in the given property.
+
+  @param[in] Fdt            The pointer to FDT blob.
+  @param[in] NodeOffset     The offset to the given node.
+  @param[in] Property       Name of the property containing the string list.
+
+  @return The number of strings in the property, or a negative error code
+          on failure. Returns -FDT_ERR_BADVALUE if the property value is
+          not a valid NUL-terminated string list.
+
+**/
+INT32
+EFIAPI
+FdtStringListCount (
+  IN CONST VOID   *Fdt,
+  IN INT32        NodeOffset,
+  IN CONST CHAR8  *Property
+  )
+{
+  return fdt_stringlist_count (Fdt, NodeOffset, Property);
+}
+
+/**
+  Searches for a string in a string list property and returns its index.
+
+  @param[in] Fdt            The pointer to FDT blob.
+  @param[in] NodeOffset     The offset to the given node.
+  @param[in] Property       The name of the property to search.
+  @param[in] String         String to find within the list.
+
+  @return The index of the string in the string list (>=0) on success,
+          -FDT_ERR_NOTFOUND if the string is not found,
+          -FDT_ERR_BADVALUE if the property is not a valid NUL-terminated
+          string list, or another negative error code on failure.
+
+**/
+INT32
+EFIAPI
+FdtStringListSearch (
+  IN CONST VOID   *Fdt,
+  IN INT32        NodeOffset,
+  IN CONST CHAR8  *Property,
+  IN CONST CHAR8  *String
+  )
+{
+  return fdt_stringlist_search (Fdt, NodeOffset, Property, String);
+}
+
+/**
+  Get a string from a stringlist property by index.
+
+  @param[in]  Fdt         The pointer to FDT blob.
+  @param[in]  NodeOffset  Offset of node containing the property.
+  @param[in]  Property    Name of the string list property.
+  @param[in]  Index       Index of string to retrieve.
+  @param[out] Length      Length of the retrieved string (optional).
+
+  @return Pointer to the string, or NULL on error.
+
+**/
+CONST CHAR8 *
+EFIAPI
+FdtStringListGet (
+  IN  CONST VOID   *Fdt,
+  IN  INT32        NodeOffset,
+  IN  CONST CHAR8  *Property,
+  IN  INT32        Index,
+  OUT INT32        *Length  OPTIONAL
+  )
+{
+  return fdt_stringlist_get (Fdt, NodeOffset, Property, Index, Length);
+}
+
+/**
   Returns a property with the given name from the given node.
 
   @param[in] Fdt            The pointer to FDT blob.
@@ -584,6 +661,29 @@ FdtGetPropertyByOffset (
 }
 
 /**
+  Retrieves a property value and name by property offset.
+
+  @param[in]  Fdt     The pointer to FDT blob.
+  @param[in]  Offset  The offset to the property.
+  @param[out] Name    Pointer to retrieve the property name (optional, can be NULL).
+  @param[out] Length  Pointer to retrieve the property length (optional, can be NULL).
+
+  @return Pointer to the property value, or NULL on error.
+
+**/
+CONST VOID *
+EFIAPI
+FdtGetPropertyValueByOffset (
+  IN  CONST VOID   *Fdt,
+  IN  INT32        Offset,
+  OUT CONST CHAR8  **Name   OPTIONAL,
+  OUT INT32        *Length  OPTIONAL
+  )
+{
+  return fdt_getprop_by_offset (Fdt, Offset, Name, Length);
+}
+
+/**
   Returns a string by the given string offset.
 
   @param[in] Fdt            The pointer to FDT blob.
@@ -645,6 +745,46 @@ FdtDelNode (
 }
 
 /**
+  Turn a node and its subnodes into nop tags.
+
+  @param[in,out] Fdt         The pointer to FDT blob.
+  @param[in]     NodeOffset  Offset of node to nop.
+
+  @return 0 on success, negative on error.
+
+**/
+INT32
+EFIAPI
+FdtNopNode (
+  IN OUT VOID   *Fdt,
+  IN     INT32  NodeOffset
+  )
+{
+  return fdt_nop_node (Fdt, NodeOffset);
+}
+
+/**
+  Set the name of a node.
+
+  @param[in,out] Fdt         The pointer to FDT blob.
+  @param[in]     NodeOffset  Offset of node to rename.
+  @param[in]     Name        New name for the node.
+
+  @return 0 on success, negative on error.
+
+**/
+INT32
+EFIAPI
+FdtSetName (
+  IN OUT VOID         *Fdt,
+  IN     INT32        NodeOffset,
+  IN     CONST CHAR8  *Name
+  )
+{
+  return fdt_set_name (Fdt, NodeOffset, Name);
+}
+
+/**
   Add or modify a property in the given node.
 
   @param[in] Fdt            The pointer to FDT blob.
@@ -667,6 +807,33 @@ FdtSetProp (
   )
 {
   return fdt_setprop (Fdt, NodeOffset, Name, Value, (int)Length);
+}
+
+/**
+  Set a 32-bit integer property (converts to big-endian).
+
+  @param[in,out] Fdt         The pointer to FDT blob.
+  @param[in]     NodeOffset  Offset of node to add property to.
+  @param[in]     Name        Name of the property.
+  @param[in]     Value       32-bit value to set.
+
+  @return 0 on success, negative on error.
+
+**/
+INT32
+EFIAPI
+FdtSetPropU32 (
+  IN OUT VOID         *Fdt,
+  IN     INT32        NodeOffset,
+  IN     CONST CHAR8  *Name,
+  IN     UINT32       Value
+  )
+{
+  UINT32  Tmp;
+
+  Tmp = CpuToFdt32 (Value);
+
+  return FdtSetProp (Fdt, NodeOffset, Name, &Tmp, sizeof (Tmp));
 }
 
 /**
@@ -694,6 +861,81 @@ FdtSetPropU64 (
   Tmp = cpu_to_fdt64 (Value);
 
   return fdt_setprop (Fdt, NodeOffset, Name, &Tmp, sizeof (Tmp));
+}
+
+/**
+  Set property value in-place (without moving other data).
+
+  @param[in,out] Fdt         The pointer to FDT blob.
+  @param[in]     NodeOffset  Offset of node containing the property.
+  @param[in]     Name        Name of the property.
+  @param[in]     Value       New value data.
+  @param[in]     Length      Length of new value.
+
+  @return 0 on success, negative on error.
+
+**/
+INT32
+EFIAPI
+FdtSetPropInplace (
+  IN OUT VOID         *Fdt,
+  IN     INT32        NodeOffset,
+  IN     CONST CHAR8  *Name,
+  IN     CONST VOID   *Value,
+  IN     INT32        Length
+  )
+{
+  return fdt_setprop_inplace (Fdt, NodeOffset, Name, Value, Length);
+}
+
+/**
+  Set a 32-bit integer property in-place (converts to big-endian).
+
+  @param[in,out] Fdt         The pointer to FDT blob.
+  @param[in]     NodeOffset  Offset of node containing the property.
+  @param[in]     Name        Name of the property.
+  @param[in]     Value       32-bit value to set.
+
+  @return 0 on success, negative on error.
+
+**/
+INT32
+EFIAPI
+FdtSetPropInplaceU32 (
+  IN OUT VOID         *Fdt,
+  IN     INT32        NodeOffset,
+  IN     CONST CHAR8  *Name,
+  IN     UINT32       Value
+  )
+{
+  UINT32  Tmp;
+
+  Tmp = CpuToFdt32 (Value);
+
+  return FdtSetPropInplace (Fdt, NodeOffset, Name, &Tmp, sizeof (Tmp));
+}
+
+/**
+  Set a 64-bit integer property in-place (converts to big-endian).
+
+  @param[in,out] Fdt         The pointer to FDT blob.
+  @param[in]     NodeOffset  Offset of node containing the property.
+  @param[in]     Name        Name of the property.
+  @param[in]     Value       64-bit value to set.
+
+  @return 0 on success, negative on error.
+
+**/
+INT32
+EFIAPI
+FdtSetPropInplaceU64 (
+  IN OUT VOID         *Fdt,
+  IN     INT32        NodeOffset,
+  IN     CONST CHAR8  *Name,
+  IN     UINT64       Value
+  )
+{
+  return fdt_setprop_inplace_u64 (Fdt, NodeOffset, Name, Value);
 }
 
 /**
@@ -742,6 +984,27 @@ FdtDelProp (
   )
 {
   return fdt_delprop (Fdt, NodeOffset, Name);
+}
+
+/**
+  Turn a property into nop tags.
+
+  @param[in,out] Fdt         The pointer to FDT blob.
+  @param[in]     NodeOffset  Offset of node containing the property.
+  @param[in]     Name        Name of the property to nop.
+
+  @return 0 on success, negative on error.
+
+**/
+INT32
+EFIAPI
+FdtNopProperty (
+  IN OUT VOID         *Fdt,
+  IN     INT32        NodeOffset,
+  IN     CONST CHAR8  *Name
+  )
+{
+  return fdt_nop_property (Fdt, NodeOffset, Name);
 }
 
 /**
@@ -795,9 +1058,9 @@ FdtPathOffset (
 CONST CHAR8 *
 EFIAPI
 FdtGetName (
-  IN VOID   *Fdt,
-  IN INT32  NodeOffset,
-  IN INT32  *Length
+  IN CONST VOID  *Fdt,
+  IN INT32       NodeOffset,
+  IN INT32       *Length
   )
 {
   return fdt_get_name (Fdt, NodeOffset, Length);
@@ -816,10 +1079,10 @@ FdtGetName (
 INT32
 EFIAPI
 FdtGetPath (
-  IN VOID    *Fdt,
-  IN INT32   NodeOffset,
-  IN VOID    *Buffer,
-  IN UINT32  BufferSize
+  IN CONST VOID  *Fdt,
+  IN INT32       NodeOffset,
+  IN VOID        *Buffer,
+  IN UINT32      BufferSize
   )
 {
   return fdt_get_path (Fdt, NodeOffset, Buffer, BufferSize);
@@ -862,6 +1125,27 @@ FdtNodeOffsetByCompatible (
   )
 {
   return fdt_node_offset_by_compatible (Fdt, StartOffset, Compatible);
+}
+
+/**
+  Check if a node is compatible with a given string.
+
+  @param[in] Fdt         The pointer to FDT blob.
+  @param[in] NodeOffset  Offset of node to check.
+  @param[in] Compatible  Compatible string to match.
+
+  @return 0 if compatible, 1 if not compatible, negative on error.
+
+**/
+INT32
+EFIAPI
+FdtNodeCheckCompatible (
+  IN CONST VOID   *Fdt,
+  IN INT32        NodeOffset,
+  IN CONST CHAR8  *Compatible
+  )
+{
+  return fdt_node_check_compatible (Fdt, NodeOffset, Compatible);
 }
 
 /**
@@ -918,10 +1202,45 @@ FdtGetPhandle (
   return fdt_get_phandle (Fdt, NodeOffset);
 }
 
+/**
+  Find and return the highest phandle in a tree. The value returned in Phandle
+  is only valid if the function returns success.
+
+  @param[in]  Fdt            The pointer to FDT blob.
+  @param[out] Phandle        The return location for the highest Phandle value found in the tree
+
+  @return 0 on success or a negative error code on failure
+**/
+INT32
+EFIAPI
+FdtFindMaxPhandle (
+  IN CONST VOID  *Fdt,
+  OUT UINT32     *Phandle
+  )
+{
+  return fdt_find_max_phandle (Fdt, Phandle);
+}
+
+/**
+  Applies a DT overlay on a base DT.
+
+  @param[in,out] Fdt        The pointer to FDT blob.
+  @param[in]     Fdto       The pointer to FDT overlay blob.
+
+  @return 0 on success, or negative error code on failure.
+**/
+INT32
+EFIAPI
+FdtOverlayApply (
+  IN OUT VOID  *Fdt,
+  IN     VOID  *Fdto
+  )
+{
+  return fdt_overlay_apply (Fdt, Fdto);
+}
+
 /* Debug functions. */
-CONST
-CHAR8
-*
+CONST CHAR8 *
 FdtStrerror (
   IN INT32  ErrVal
   )

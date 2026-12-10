@@ -5,8 +5,7 @@
 
 **/
 
-#ifndef __LIBSPDM_STUB_H__
-#define __LIBSPDM_STUB_H__
+#pragma once
 
 #include <library/spdm_common_lib.h>
 #include <library/spdm_return_status.h>
@@ -91,7 +90,7 @@ typedef struct {
   UINT8     DataObjectType;
   UINT8     Reserved;
 
-  /* length of the data object being transfered in number of DW, including the header (2 DW)
+  /* length of the data object being transferred in number of DW, including the header (2 DW)
    * It only includes bit[0~17], bit[18~31] are reserved.
    * A value of 00000h indicate 2^18 DW == 2^20 byte.*/
   UINT32    Length;
@@ -148,5 +147,3 @@ typedef struct {
 #define SpdmPskHandshakeSecretHkdfExpandFunc  libspdm_psk_handshake_secret_hkdf_expand
 #define SpdmMeasurementOpaqueData             libspdm_measurement_opaque_data
 #define SpdmChallengeOpaqueData               libspdm_challenge_opaque_data
-
-#endif

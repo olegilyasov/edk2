@@ -8,8 +8,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
 
-#ifndef __EFI_UEFI_HTTP_BOOT_DHCP4_H__
-#define __EFI_UEFI_HTTP_BOOT_DHCP4_H__
+#pragma once
 
 #define HTTP_BOOT_DHCP4_OPTION_MAX_NUM   16
 #define HTTP_BOOT_DHCP4_OPTION_MAX_SIZE  312
@@ -89,7 +88,6 @@ typedef enum {
   HttpOfferTypeMax
 } HTTP_BOOT_OFFER_TYPE;
 
-#define HTTP_BOOT_DHCP_RETRIES   4
 #define HTTP_BOOT_OFFER_MAX_NUM  16
 
 // The array index of the DHCP4 option tag interested
@@ -250,5 +248,3 @@ HttpBootRegisterIp4Dns (
   IN UINTN                   DataLength,
   IN VOID                    *DnsServerData
   );
-
-#endif

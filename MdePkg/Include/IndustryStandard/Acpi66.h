@@ -2,15 +2,14 @@
   ACPI 6.6 definitions from the ACPI Specification Revision 6.6 May, 2025.
 
   Copyright (c) 2017 - 2025, Intel Corporation. All rights reserved.<BR>
-  Copyright (c) 2019 - 2024, ARM Ltd. All rights reserved.<BR>
+  Copyright (c) 2019 - 2026, ARM Ltd. All rights reserved.<BR>
   Copyright (c) 2023, Loongson Technology Corporation Limited. All rights reserved.<BR>
   Copyright (C) 2025, Advanced Micro Devices, Inc. All rights reserved.
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 
-#ifndef ACPI_6_6_H_
-#define ACPI_6_6_H_
+#pragma once
 
 #include <IndustryStandard/Acpi65.h>
 
@@ -22,11 +21,34 @@
 ///
 /// _STA bit definitions ACPI 6.6 s6.3.7
 ///
+#define ACPI_AML_STA_DEVICE_STATUS_PRESENT  0x1
+/// @todo Remove this definition
 #define ACPI_AML_STA_DEVICE_STATUS_PRESET       0x1
 #define ACPI_AML_STA_DEVICE_STATUS_ENABLED      0x2
 #define ACPI_AML_STA_DEVICE_STATUS_UI           0x4
 #define ACPI_AML_STA_DEVICE_STATUS_FUNCTIONING  0x8
 #define ACPI_AML_STA_DEVICE_STATUS_BATTERY      0x10
+
+///
+/// Supported Status bits (base).
+/// The battery bit is ignored and is reserved for
+/// "Control Method Battery Device (PNP0C0A)".
+///
+#define ACPI_AML_STA_BASE_SUPPORTED  (   \
+  ACPI_AML_STA_DEVICE_STATUS_PRESENT     |  \
+  ACPI_AML_STA_DEVICE_STATUS_ENABLED     |  \
+  ACPI_AML_STA_DEVICE_STATUS_UI          |  \
+  ACPI_AML_STA_DEVICE_STATUS_FUNCTIONING)
+
+///
+/// Supported Status bits.
+///
+#define ACPI_AML_STA_SUPPORTED  (           \
+  ACPI_AML_STA_DEVICE_STATUS_PRESENT     |  \
+  ACPI_AML_STA_DEVICE_STATUS_ENABLED     |  \
+  ACPI_AML_STA_DEVICE_STATUS_UI          |  \
+  ACPI_AML_STA_DEVICE_STATUS_FUNCTIONING |  \
+  ACPI_AML_STA_DEVICE_STATUS_BATTERY)
 
 ///
 /// _CSD Revision for ACPI 6.6
@@ -767,7 +789,8 @@ typedef struct {
 
 #define EFI_ACPI_6_6_RINTC_STRUCTURE_VERSION  1
 
-#define EFI_ACPI_6_6_RINTC_FLAG_ENABLE  1
+#define EFI_ACPI_6_6_RINTC_FLAG_ENABLE          BIT0
+#define EFI_ACPI_6_6_RINTC_FLAG_ONLINE_CAPABLE  BIT1
 
 ///
 /// RISC-V Incoming MSI Controller (IMSIC)
@@ -787,6 +810,19 @@ typedef struct {
 } EFI_ACPI_6_6_IMSIC_STRUCTURE;
 
 #define EFI_ACPI_6_6_IMSIC_STRUCTURE_VERSION  1
+
+#define IMSIC_MIN_NUM_IDS            63
+#define IMSIC_MAX_NUM_IDS            2047
+#define IMSIC_MIN_NUM_GUEST_IDS      63
+#define IMSIC_MAX_NUM_GUEST_IDS      2047
+#define IMSIC_MIN_GUEST_INDEX_BITS   0
+#define IMSIC_MAX_GUEST_INDEX_BITS   7
+#define IMSIC_MIN_HART_INDEX_BITS    0
+#define IMSIC_MAX_HART_INDEX_BITS    15
+#define IMSIC_MIN_GROUP_INDEX_BITS   0
+#define IMSIC_MAX_GROUP_INDEX_BITS   7
+#define IMSIC_MIN_GROUP_INDEX_SHIFT  0
+#define IMSIC_MAX_GROUP_INDEX_SHIFT  55
 
 ///
 /// RISC-V APLIC
@@ -876,7 +912,7 @@ typedef struct {
 
 //
 // SRAT structure types.
-// All other values between 0x06 an 0xFF are reserved and
+// All other values between 0x08 and 0xFF are reserved and
 // will be ignored by OSPM.
 //
 #define EFI_ACPI_6_6_PROCESSOR_LOCAL_APIC_SAPIC_AFFINITY  0x00
@@ -927,9 +963,10 @@ typedef struct {
 //
 // Memory Flags.  All other bits are reserved and must be 0.
 //
-#define EFI_ACPI_6_6_MEMORY_ENABLED        (1 << 0)
-#define EFI_ACPI_6_6_MEMORY_HOT_PLUGGABLE  (1 << 1)
-#define EFI_ACPI_6_6_MEMORY_NONVOLATILE    (1 << 2)
+#define EFI_ACPI_6_6_MEMORY_ENABLED           (1 << 0)
+#define EFI_ACPI_6_6_MEMORY_HOT_PLUGGABLE     (1 << 1)
+#define EFI_ACPI_6_6_MEMORY_NONVOLATILE       (1 << 2)
+#define EFI_ACPI_6_6_MEMORY_SPECIFIC_PURPOSE  (1 << 3)
 
 ///
 /// Processor Local x2APIC Affinity Structure Definition
@@ -986,6 +1023,11 @@ typedef struct {
   UINT32    ClockDomain;
 } EFI_ACPI_6_6_RINTC_AFFINITY_STRUCTURE;
 
+///
+/// RINTC Affinity Structure Flags. All other bits are reserved and must be 0.
+///
+#define EFI_ACPI_6_6_RINTC_AFFINITY_STRUCTURE_ENABLED  BIT0
+
 //
 // Generic Initiator Affinity Structure Device Handle Types
 // All other values between 0x02 an 0xFF are reserved and
@@ -1040,6 +1082,18 @@ typedef struct {
 ///
 #define EFI_ACPI_6_6_GENERIC_INITIATOR_AFFINITY_STRUCTURE_ENABLED                     BIT0
 #define EFI_ACPI_6_6_GENERIC_INITIATOR_AFFINITY_STRUCTURE_ARCHITECTURAL_TRANSACTIONS  BIT1
+
+///
+/// Generic Port Affinity Structure
+///
+typedef EFI_ACPI_6_6_GENERIC_INITIATOR_AFFINITY_STRUCTURE EFI_ACPI_6_6_GENERIC_PORT_AFFINITY_STRUCTURE;
+
+///
+/// Generic Port Affinity Structure Flags. All other bits are reserved
+/// and must be 0.
+///
+#define EFI_ACPI_6_6_GENERIC_PORT_AFFINITY_STRUCTURE_ENABLED                     BIT0
+#define EFI_ACPI_6_6_GENERIC_PORT_AFFINITY_STRUCTURE_ARCHITECTURAL_TRANSACTIONS  BIT1
 
 ///
 /// System Locality Distance Information Table (SLIT).
@@ -1183,6 +1237,16 @@ typedef struct {
   UINT16                         PccCount;
   // EFI_ACPI_RAS2_PCC_DESCRIPTOR Descriptors[PccCount];
 } EFI_ACPI_6_6_RAS2_FEATURE_TABLE;
+
+///
+/// RAS2 Version (as defined in ACPI 6.6 spec.)
+///
+#define EFI_ACPI_6_6_RAS2_FEATURE_TABLE_REVISION  0x01
+
+///
+/// ACPI RAS2 Feature Types
+///
+#define EFI_ACPI_6_6_RAS2_FEATURE_TYPE_MEMORY  0x00
 
 ///
 /// Memory Power State Table definition.
@@ -2365,6 +2429,40 @@ typedef struct {
 #define EFI_ACPI_6_6_HMAT_TYPE_MEMORY_SIDE_CACHE_INFO                      0x02
 
 ///
+/// HMAT Memory Proximity Domain Attributes Flags
+///
+#define EFI_ACPI_6_6_HMAT_PROXIMITY_DOMAIN_INITIATOR_VALID  1
+
+///
+/// HMAT System Locality Latency and Bandwidth Info Flags
+///
+#define EFI_ACPI_6_6_HMAT_MEMORY_HIERARCHY_MEMORY    0
+#define EFI_ACPI_6_6_HMAT_MEMORY_HIERARCHY_L1_CACHE  1
+#define EFI_ACPI_6_6_HMAT_MEMORY_HIERARCHY_L2_CACHE  2
+#define EFI_ACPI_6_6_HMAT_MEMORY_HIERARCHY_L3_CACHE  3
+
+#define EFI_ACPI_6_6_HMAT_ACCESS_ATTRIBUTES_MIN_TRANSFER_SIZE  0x10
+#define EFI_ACPI_6_6_HMAT_ACCESS_ATTRIBUTES_NON_SEQUENTIAL     0x20
+
+///
+/// HMAT System Locality Latency and Bandwidth Info Data Type
+///
+/// For Memory Hierarchy == 0
+#define EFI_ACPI_6_6_HMAT_SSLBI_DATA_TYPE_ACCESS_LATENCY    0
+#define EFI_ACPI_6_6_HMAT_SSLBI_DATA_TYPE_READ_LATENCY      1
+#define EFI_ACPI_6_6_HMAT_SSLBI_DATA_TYPE_WRITE_LATENCY     2
+#define EFI_ACPI_6_6_HMAT_SSLBI_DATA_TYPE_ACCESS_BANDWIDTH  3
+#define EFI_ACPI_6_6_HMAT_SSLBI_DATA_TYPE_READ_BANDWIDTH    4
+#define EFI_ACPI_6_6_HMAT_SSLBI_DATA_TYPE_WRITE_BANDWIDTH   5
+/// For Memory Hierarchy == 1, 2, or 3
+#define EFI_ACPI_6_6_HMAT_SSLBI_DATA_TYPE_HIT_ACCESS_LATENCY    0
+#define EFI_ACPI_6_6_HMAT_SSLBI_DATA_TYPE_HIT_READ_LATENCY      1
+#define EFI_ACPI_6_6_HMAT_SSLBI_DATA_TYPE_HIT_WRITE_LATENCY     2
+#define EFI_ACPI_6_6_HMAT_SSLBI_DATA_TYPE_HIT_ACCESS_BANDWIDTH  3
+#define EFI_ACPI_6_6_HMAT_SSLBI_DATA_TYPE_HIT_READ_BANDWIDTH    4
+#define EFI_ACPI_6_6_HMAT_SSLBI_DATA_TYPE_HIT_WRITE_BANDWIDTH   5
+
+///
 /// HMAT Structure Header
 ///
 typedef struct {
@@ -2443,9 +2541,15 @@ typedef struct {
   UINT8                                                                  Reserved1[4];
   UINT64                                                                 MemorySideCacheSize;
   EFI_ACPI_6_6_HMAT_STRUCTURE_MEMORY_SIDE_CACHE_INFO_CACHE_ATTRIBUTES    CacheAttributes;
-  UINT8                                                                  Reserved2[2];
+  UINT16                                                                 AddressMode;
   UINT16                                                                 NumberOfSmbiosHandles;
 } EFI_ACPI_6_6_HMAT_STRUCTURE_MEMORY_SIDE_CACHE_INFO;
+
+///
+/// Memory Side Cache Information Structure flags
+///
+#define EFI_ACPI_6_6_HMAT_RESERVED_ADDRESS_MODE         0
+#define EFI_ACPI_6_6_HMAT_EXTENDED_LINEAR_ADDRESS_MODE  1
 
 ///
 /// ERST - Error Record Serialization Table
@@ -3043,7 +3147,7 @@ typedef struct {
   UINT8     Reserved[3];
   UINT32    RecordCount;
   // UINT8   PhatVersionElement[];
-} EFI_ACPI_6_6_PHAT_FIRMWARE_VERISON_DATA_RECORD;
+} EFI_ACPI_6_6_PHAT_FIRMWARE_VERSION_DATA_RECORD;
 
 #define EFI_ACPI_6_6_PHAT_FIRMWARE_VERSION_DATA_RECORD_REVISION  0x01
 
@@ -3132,7 +3236,7 @@ typedef struct {
 //
 // RHCT Flags
 //
-#define EFI_ACPI_6_6_RHCT_FLAG_TIMER_CANNOT_WAKEUP_CPU  1
+#define EFI_ACPI_6_6_RHCT_FLAG_TIMER_CANNOT_WAKEUP_CPU  BIT0
 
 //
 // RHCT subtables
@@ -3200,6 +3304,49 @@ typedef struct {
 
 #define EFI_ACPI_6_6_RHCT_HART_INFO_NODE_STRUCTURE_VERSION  1
 
+///
+/// Confidential Computing Type definitions.
+///
+#define EFI_ACPI_6_6_CC_TYPE_NONE    0
+#define EFI_ACPI_6_6_CC_TYPE_SEV     1
+#define EFI_ACPI_6_6_CC_TYPE_TDX     2
+#define EFI_ACPI_6_6_CC_TYPE_APTEE   3
+#define EFI_ACPI_6_6_CC_TYPE_ARMCCA  4
+
+///
+/// Confidential Computing Event Log ACPI Table (CCEL).
+///
+typedef struct {
+  EFI_ACPI_DESCRIPTION_HEADER    Header;
+  /// Confidential Computing (CC) type.
+  UINT8                          Type;
+  /// Confidential Computing (CC) sub type.
+  UINT8                          SubType;
+  /// Reserved.
+  UINT16                         Reserved;
+  /// Log Area Minimum Length.
+  UINT64                         Laml;
+  /// Log Area Start Address.
+  UINT64                         Lasa;
+} EFI_ACPI_6_6_CONFIDENTIAL_COMPUTING_EVENT_LOG_TABLE;
+
+///
+/// CCEL Revision (as defined in ACPI 6.6 spec.)
+///
+#define EFI_ACPI_6_6_CONFIDENTIAL_COMPUTING_EVENT_LOG_TABLE_REVISION  0x01
+
+///
+/// Software Delegated Exceptions Interface Table (SDEI)
+///
+typedef struct {
+  EFI_ACPI_DESCRIPTION_HEADER    Header;
+} EFI_ACPI_6_6_SOFTWARE_DELEGATED_EXCEPTIONS_INTERFACE_TABLE_HEADER;
+
+///
+/// SDEI Revision
+///
+#define EFI_ACPI_6_6_SOFTWARE_DELEGATED_EXCEPTIONS_INTERFACE_TABLE_REVISION  0x01
+
 //
 // Known table signatures
 //
@@ -3228,6 +3375,11 @@ typedef struct {
 /// "BGRT" Boot Graphics Resource Table
 ///
 #define EFI_ACPI_6_6_BOOT_GRAPHICS_RESOURCE_TABLE_SIGNATURE  SIGNATURE_32('B', 'G', 'R', 'T')
+
+///
+/// "CCEL" Confidential Compute Event Log Table
+///
+#define EFI_ACPI_6_6_CONFIDENTIAL_COMPUTING_EVENT_LOG_TABLE_SIGNATURE  SIGNATURE_32('C', 'C', 'E', 'L')
 
 ///
 /// "CDIT" Component Distance Information Table
@@ -3465,6 +3617,11 @@ typedef struct {
 #define EFI_ACPI_6_6_PLATFORM_HEALTH_ASSESSMENT_TABLE_SIGNATURE  SIGNATURE_32('P', 'H', 'A', 'T')
 
 ///
+/// "RIMT" RISC-V IO Mapping Table
+///
+#define EFI_ACPI_6_6_RIMT_TABLE_SIGNATURE  SIGNATURE_32('R', 'I', 'M', 'T')
+
+///
 /// "RHCT" RISC-V Hart Capabilities Table (RHCT)
 ///
 #define EFI_ACPI_6_6_RISCV_HART_CAPABILITIES_TABLE_SIGNATURE  SIGNATURE_32('R', 'H', 'C', 'T')
@@ -3544,5 +3701,3 @@ typedef struct {
 #define EFI_ACPI_MEMORY_SYSTEM_RESOURCE_PARTITIONING_AND_MONITORING_TABLE_SIGNATURE  SIGNATURE_32('M', 'P', 'A', 'M')
 
 #pragma pack()
-
-#endif

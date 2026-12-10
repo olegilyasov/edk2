@@ -7,8 +7,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
 
-#ifndef _VARIABLE_H_
-#define _VARIABLE_H_
+#pragma once
 
 #include <PiDxe.h>
 #include <Protocol/VariableWrite.h>
@@ -365,6 +364,16 @@ GetFvbCountAndBuffer (
 **/
 EFI_STATUS
 VariableCommonInitialize (
+  VOID
+  );
+
+/**
+  Uninitialize variable store area, freeing all resources allocated by
+  VariableCommonInitialize().
+
+**/
+VOID
+VariableCommonUninitialize (
   VOID
   );
 
@@ -841,5 +850,3 @@ EFIAPI
 VariableExLibAtRuntime (
   VOID
   );
-
-#endif

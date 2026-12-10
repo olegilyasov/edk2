@@ -317,7 +317,7 @@ UfsInitUtpPrdt (
   IN  UINT32      BufferSize
   )
 {
-  UINT32  PrdtIndex;
+  UINTN   PrdtIndex;
   UINT32  RemainingLen;
   UINT8   *Remaining;
   UINTN   PrdtNumber;
@@ -605,6 +605,9 @@ UfsCreateDMCommandDesc (
     Trd->RuL = (UINT16)DivU64x32 ((UINT64)ROUNDUP8 (sizeof (UTP_QUERY_RESP_UPIU)) + ROUNDUP8 (DataSize), sizeof (UINT32));
     Trd->RuO = (UINT16)DivU64x32 ((UINT64)ROUNDUP8 (sizeof (UTP_QUERY_REQ_UPIU)), sizeof (UINT32));
   }
+
+  // UFS DM Command, PRDT Length must be Zero.
+  Trd->PrdtL = 0x00;
 
   return EFI_SUCCESS;
 }

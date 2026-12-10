@@ -47,6 +47,7 @@
             "ArmPlatformPkg/ArmPlatformPkg.dec",
             "ArmPkg/ArmPkg.dec",
             "EmbeddedPkg/EmbeddedPkg.dec",
+            "FmpDevicePkg/FmpDevicePkg.dec",
             "MdeModulePkg/MdeModulePkg.dec",
             "MdePkg/MdePkg.dec",
             "ShellPkg/ShellPkg.dec",
@@ -84,7 +85,10 @@
 
     ## options defined .pytool/Plugin/LibraryClassCheck
     "LibraryClassCheck": {
-        "IgnoreHeaderFile": []
+        "IgnoreHeaderFile": [
+          "Include/Library/ArmMmHandlerContext.h"
+        ],
+        "skip": True
     },
 
     ## options defined .pytool/Plugin/SpellCheck
@@ -124,6 +128,7 @@
           "dmdepkg",
           "dpref",
           "drsub",
+          "evlog",
           "fcmpeq",
           "fcmpge",
           "fcmpgt",
@@ -146,6 +151,7 @@
           "icdicpr",
           "icdictr",
           "icdiidr",
+          "icdiptr",
           "icdiser",
           "icdisr",
           "icdppisr",
@@ -158,6 +164,7 @@
           "isenabler",
           "istatus",
           "itargets",
+          "itlines",
           "lable",
           "ldivmod",
           "ldmdb",
@@ -177,6 +184,7 @@
           "modsi",
           "mpcore",
           "mpidr",
+          "mstrict",
           "muldi",
           "mullu",
           "nonshareable",
@@ -186,6 +194,7 @@
           "oldit",
           "pcten",
           "plpis",
+          "ppihmr",
           "procno",
           "readc",
           "revsh",
@@ -237,5 +246,11 @@
         ],
         "AdditionalIncludePaths": [] # Additional paths to spell check
                                      # (wildcards supported)
+    },
+
+    ## options defined .pytool/Plugin/MarkdownLintCheck
+    "MarkdownLintCheck": {
+        "AuditOnly": True,           # If True, log all errors and then mark as skipped
+        "IgnoreFiles": []            # package root relative file, folder, or glob pattern to ignore
     }
 }

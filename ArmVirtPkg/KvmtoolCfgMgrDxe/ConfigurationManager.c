@@ -1,7 +1,7 @@
 /** @file
   Configuration Manager Dxe
 
-  Copyright (c) 2021 - 2022, Arm Limited. All rights reserved.<BR>
+  Copyright (c) 2021 - 2026, Arm Limited. All rights reserved.<BR>
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 
@@ -86,6 +86,15 @@ EDKII_PLATFORM_REPOSITORY_INFO  mKvmtoolPlatRepositoryInfo = {
       0, // Unused
       CREATE_STD_ACPI_TABLE_GEN_ID (EStdAcpiTableIdDsdt),
       (EFI_ACPI_DESCRIPTION_HEADER *)dsdt_aml_code
+    },
+    //
+    // PPTT Table
+    //
+    {
+      EFI_ACPI_6_3_PROCESSOR_PROPERTIES_TOPOLOGY_TABLE_STRUCTURE_SIGNATURE,
+      EFI_ACPI_6_3_PROCESSOR_PROPERTIES_TOPOLOGY_TABLE_REVISION,
+      CREATE_STD_ACPI_TABLE_GEN_ID (EStdAcpiTableIdPptt),
+      NULL
     },
     //
     // SSDT Cpu Hierarchy Table
@@ -716,6 +725,22 @@ GetStandardNameSpaceObject (
           // IORT is only required for GicV3/4
           //
           AcpiTableCount -= 1;
+        } else {
+          //
+          // Check if we have support for ITS.
+          //
+          Status = DynamicPlatRepoGetObject (
+                     PlatformRepo->DynamicPlatformRepo,
+                     CREATE_CM_ARM_OBJECT_ID (EArmObjGicItsInfo),
+                     CM_NULL_TOKEN,
+                     &CmObjDesc
+                     );
+          if (EFI_ERROR (Status)) {
+            //
+            // IORT is only required for GicV3/4 if ITS is present.
+            //
+            AcpiTableCount -= 1;
+          }
         }
       }
 

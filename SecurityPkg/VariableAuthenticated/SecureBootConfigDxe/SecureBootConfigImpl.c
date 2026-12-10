@@ -83,9 +83,8 @@ HASH_TABLE  mHash[] = {
 //
 UINT32                               mPeCoffHeaderOffset = 0;
 WIN_CERTIFICATE                      *mCertificate       = NULL;
-IMAGE_TYPE                           mImageType;
-UINT8                                *mImageBase = NULL;
-UINTN                                mImageSize  = 0;
+UINT8                                *mImageBase         = NULL;
+UINTN                                mImageSize          = 0;
 UINT8                                mImageDigest[MAX_DIGEST_SIZE];
 UINTN                                mImageDigestSize;
 EFI_GUID                             mCertType;
@@ -359,7 +358,7 @@ CheckX509Certificate (
   //
   Status = ReadFileContent (X509FileContext->FHandle, (VOID **)&X509Data, &X509DataSize, 0);
   if (EFI_ERROR (Status)) {
-    DEBUG ((DEBUG_ERROR, "Error occured while reading the file.\n"));
+    DEBUG ((DEBUG_ERROR, "Error occurred while reading the file.\n"));
     goto ON_EXIT;
   }
 
@@ -367,7 +366,7 @@ CheckX509Certificate (
   // Parse the public key context.
   //
   if (RsaGetPublicKeyFromX509 (X509Data, X509DataSize, &X509PubKey) == FALSE) {
-    DEBUG ((DEBUG_ERROR, "Error occured while parsing the pubkey from certificate.\n"));
+    DEBUG ((DEBUG_ERROR, "Error occurred while parsing the pubkey from certificate.\n"));
     Status = EFI_INVALID_PARAMETER;
     *Error = Unsupported_Type;
     goto ON_EXIT;
@@ -1095,7 +1094,7 @@ IsSignatureFoundInDatabase (
   // Enumerate all signature data in SigDB to check if signature exists for executable.
   //
   CertList = (EFI_SIGNATURE_LIST *)Data;
-  while ((DataSize > 0) && (DataSize >= CertList->SignatureListSize)) {
+  while ((DataSize > 0) && (DataSize >= (UINTN)CertList->SignatureListSize)) {
     CertCount = (CertList->SignatureListSize - sizeof (EFI_SIGNATURE_LIST) - CertList->SignatureHeaderSize) / CertList->SignatureSize;
     Cert      = (EFI_SIGNATURE_DATA *)((UINT8 *)CertList + sizeof (EFI_SIGNATURE_LIST) + CertList->SignatureHeaderSize);
     if ((CertList->SignatureSize == sizeof (EFI_SIGNATURE_DATA) - 1 + SignatureSize) && (CompareGuid (&CertList->SignatureType, &gEfiCertX509Guid))) {
@@ -1173,7 +1172,10 @@ CalculateCertHash (
   //
   CtxSize = mHash[HashAlg].GetContextSize ();
   HashCtx = AllocatePool (CtxSize);
-  ASSERT (HashCtx != NULL);
+  if (HashCtx == NULL) {
+    ASSERT (HashCtx != NULL);
+    return FALSE;
+  }
 
   //
   // 2. Initialize a hash context.
@@ -1261,7 +1263,7 @@ IsCertHashFoundInDbx (
   // Check whether the certificate hash exists in the forbidden database.
   //
   DbxList = (EFI_SIGNATURE_LIST *)Data;
-  while ((DataSize > 0) && (DataSize >= DbxList->SignatureListSize)) {
+  while ((DataSize > 0) && (DataSize >= (UINTN)DbxList->SignatureListSize)) {
     //
     // Determine Hash Algorithm of Certificate in the forbidden database.
     //
@@ -1348,7 +1350,7 @@ GetSignaturelistOffset (
 
   SigList     = Database;
   SiglistSize = DatabaseSize;
-  while ((SiglistSize > 0) && (SiglistSize >= SigList->SignatureListSize)) {
+  while ((SiglistSize > 0) && (SiglistSize >= (UINTN)SigList->SignatureListSize)) {
     if (CompareGuid (&SigList->SignatureType, SignatureType)) {
       *Offset = DatabaseSize - SiglistSize;
       return TRUE;
@@ -1803,16 +1805,16 @@ LoadPeImage (
     //
     // 32-bits Architecture
     //
-    mImageType  = ImageType_IA32;
     mSecDataDir = (EFI_IMAGE_SECURITY_DATA_DIRECTORY *)&(NtHeader32->OptionalHeader.DataDirectory[EFI_IMAGE_DIRECTORY_ENTRY_SECURITY]);
   } else if (  (NtHeader32->FileHeader.Machine == EFI_IMAGE_MACHINE_IA64)
             || (NtHeader32->FileHeader.Machine == EFI_IMAGE_MACHINE_X64)
+            || (NtHeader32->FileHeader.Machine == EFI_IMAGE_MACHINE_LOONGARCH64)
+            || (NtHeader32->FileHeader.Machine == EFI_IMAGE_MACHINE_RISCV64)
             || (NtHeader32->FileHeader.Machine == EFI_IMAGE_MACHINE_AARCH64))
   {
     //
     // 64-bits Architecture
     //
-    mImageType  = ImageType_X64;
     NtHeader64  = (EFI_IMAGE_NT_HEADERS64 *)(mImageBase + mPeCoffHeaderOffset);
     mSecDataDir = (EFI_IMAGE_SECURITY_DATA_DIRECTORY *)&(NtHeader64->OptionalHeader.DataDirectory[EFI_IMAGE_DIRECTORY_ENTRY_SECURITY]);
   } else {
@@ -1887,7 +1889,10 @@ HashPeImage (
   CtxSize = mHash[HashAlg].GetContextSize ();
 
   HashCtx = AllocatePool (CtxSize);
-  ASSERT (HashCtx != NULL);
+  if (HashCtx == NULL) {
+    ASSERT (HashCtx != NULL);
+    goto Done;
+  }
 
   // 1.  Load the image header into memory.
 
@@ -2539,7 +2544,7 @@ UpdateDeletePage (
   )
 {
   EFI_STATUS          Status;
-  UINT32              Index;
+  UINTN               Index;
   UINTN               CertCount;
   UINTN               GuidIndex;
   VOID                *StartOpCodeHandle;
@@ -2636,6 +2641,8 @@ UpdateDeletePage (
         CompareGuid (&CertList->SignatureType, &gEfiCertX509Guid) ||
         CompareGuid (&CertList->SignatureType, &gEfiCertSha1Guid) ||
         CompareGuid (&CertList->SignatureType, &gEfiCertSha256Guid) ||
+        CompareGuid (&CertList->SignatureType, &gEfiCertSha384Guid) ||
+        CompareGuid (&CertList->SignatureType, &gEfiCertSha512Guid) ||
         CompareGuid (&CertList->SignatureType, &gEfiCertX509Sha256Guid) ||
         CompareGuid (&CertList->SignatureType, &gEfiCertX509Sha384Guid) ||
         CompareGuid (&CertList->SignatureType, &gEfiCertX509Sha512Guid)
@@ -2668,10 +2675,17 @@ UpdateDeletePage (
             );
         }
       }
-
-      ItemDataSize -= CertList->SignatureListSize;
-      CertList      = (EFI_SIGNATURE_LIST *)((UINT8 *)CertList + CertList->SignatureListSize);
+    } else {
+      DEBUG ((
+        DEBUG_INFO,
+        "%a: Skip unknown signature type %g\n",
+        __func__,
+        &CertList->SignatureType
+        ));
     }
+
+    ItemDataSize -= CertList->SignatureListSize;
+    CertList      = (EFI_SIGNATURE_LIST *)((UINT8 *)CertList + CertList->SignatureListSize);
   }
 
 ON_EXIT:
@@ -2723,7 +2737,7 @@ DeleteKeyExchangeKey (
   UINT8               *Data;
   UINT8               *OldData;
   UINT32              Attr;
-  UINT32              Index;
+  UINTN               Index;
   EFI_SIGNATURE_LIST  *CertList;
   EFI_SIGNATURE_LIST  *NewCertList;
   EFI_SIGNATURE_DATA  *Cert;
@@ -2927,7 +2941,7 @@ DeleteSignature (
   UINT8               *Data;
   UINT8               *OldData;
   UINT32              Attr;
-  UINT32              Index;
+  UINTN               Index;
   EFI_SIGNATURE_LIST  *CertList;
   EFI_SIGNATURE_LIST  *NewCertList;
   EFI_SIGNATURE_DATA  *Cert;
@@ -2991,6 +3005,8 @@ DeleteSignature (
         CompareGuid (&CertList->SignatureType, &gEfiCertX509Guid) ||
         CompareGuid (&CertList->SignatureType, &gEfiCertSha1Guid) ||
         CompareGuid (&CertList->SignatureType, &gEfiCertSha256Guid) ||
+        CompareGuid (&CertList->SignatureType, &gEfiCertSha384Guid) ||
+        CompareGuid (&CertList->SignatureType, &gEfiCertSha512Guid) ||
         CompareGuid (&CertList->SignatureType, &gEfiCertX509Sha256Guid) ||
         CompareGuid (&CertList->SignatureType, &gEfiCertX509Sha384Guid) ||
         CompareGuid (&CertList->SignatureType, &gEfiCertX509Sha512Guid)
@@ -3205,7 +3221,7 @@ DeleteSignatureEx (
     //
     //  Traverse to target EFI_SIGNATURE_LIST but others will be skipped.
     //
-    while ((RemainingSize > 0) && (RemainingSize >= ListWalker->SignatureListSize) && ListIndex < PrivateData->ListIndex) {
+    while ((RemainingSize > 0) && (RemainingSize >= (UINTN)ListWalker->SignatureListSize) && ListIndex < PrivateData->ListIndex) {
       CopyMem ((UINT8 *)NewVariableData + Offset, ListWalker, ListWalker->SignatureListSize);
       Offset += ListWalker->SignatureListSize;
 
@@ -3512,9 +3528,19 @@ SecureBootExtractConfig (
     // followed by "&OFFSET=0&WIDTH=WWWWWWWWWWWWWWWW" followed by a Null-terminator
     //
     ConfigRequestHdr = HiiConstructConfigHdr (&gSecureBootConfigFormSetGuid, mSecureBootStorageName, PrivateData->DriverHandle);
-    Size             = (StrLen (ConfigRequestHdr) + 32 + 1) * sizeof (CHAR16);
-    ConfigRequest    = AllocateZeroPool (Size);
-    ASSERT (ConfigRequest != NULL);
+    if (ConfigRequestHdr == NULL) {
+      ASSERT (ConfigRequestHdr != NULL);
+      return EFI_OUT_OF_RESOURCES;
+    }
+
+    Size          = (StrLen (ConfigRequestHdr) + 32 + 1) * sizeof (CHAR16);
+    ConfigRequest = AllocateZeroPool (Size);
+    if (ConfigRequest == NULL) {
+      ASSERT (ConfigRequest != NULL);
+      FreePool (ConfigRequestHdr);
+      return EFI_OUT_OF_RESOURCES;
+    }
+
     AllocatedRequest = TRUE;
     UnicodeSPrint (ConfigRequest, Size, L"%s&OFFSET=0&WIDTH=%016LX", ConfigRequestHdr, (UINT64)BufferSize);
     FreePool (ConfigRequestHdr);
@@ -3793,7 +3819,7 @@ LoadSignatureList (
 
   RemainingSize = DataSize;
   ListWalker    = (EFI_SIGNATURE_LIST *)VariableData;
-  while ((RemainingSize > 0) && (RemainingSize >= ListWalker->SignatureListSize)) {
+  while ((RemainingSize > 0) && (RemainingSize >= (UINTN)ListWalker->SignatureListSize)) {
     if (CompareGuid (&ListWalker->SignatureType, &gEfiCertRsa2048Guid)) {
       ListType = STRING_TOKEN (STR_LIST_TYPE_RSA2048_SHA256);
     } else if (CompareGuid (&ListWalker->SignatureType, &gEfiCertX509Guid)) {
@@ -3997,7 +4023,7 @@ ON_EXIT:
 
 /**
   Format the help info for the signature data, each help info contain 3 parts.
-  1. Onwer Guid.
+  1. Owner Guid.
   2. Content, depends on the type of the signature list.
   3. Revocation time.
 
@@ -4209,7 +4235,7 @@ LoadSignatureData (
   VOID                *EndOpCodeHandle;
   UINTN               DataSize;
   UINTN               RemainingSize;
-  UINT16              Index;
+  UINT64              Index;
   UINT8               *VariableData;
   CHAR16              VariableName[BUFFER_MAX_SIZE];
   CHAR16              NameBuffer[BUFFER_MAX_SIZE];
@@ -4293,7 +4319,7 @@ LoadSignatureData (
   //
   // Skip signature list.
   //
-  while ((RemainingSize > 0) && (RemainingSize >= ListWalker->SignatureListSize) && ListIndex-- > 0) {
+  while ((RemainingSize > 0) && (RemainingSize >= (UINTN)ListWalker->SignatureListSize) && ListIndex-- > 0) {
     RemainingSize -= ListWalker->SignatureListSize;
     ListWalker     = (EFI_SIGNATURE_LIST *)((UINT8 *)ListWalker + ListWalker->SignatureListSize);
   }
@@ -4662,6 +4688,7 @@ SecureBootCallback (
         if (Private->SignatureGUID == NULL) {
           Private->SignatureGUID = (EFI_GUID *)AllocateZeroPool (sizeof (EFI_GUID));
           if (Private->SignatureGUID == NULL) {
+            FreePool (IfrNvData);
             return EFI_OUT_OF_RESOURCES;
           }
         }
@@ -4715,6 +4742,8 @@ SecureBootCallback (
           //
           NameLength = StrLen (Private->FileContext->FileName);
           if (NameLength <= 4) {
+            FreePool (IfrNvData);
+            SECUREBOOT_FREE_NON_NULL (File);
             return FALSE;
           }
 
@@ -5130,6 +5159,7 @@ SecureBootCallback (
       {
         Status = gBS->LocateProtocol (&gEfiHiiPopupProtocolGuid, NULL, (VOID **)&HiiPopup);
         if (EFI_ERROR (Status)) {
+          FreePool (IfrNvData);
           return Status;
         }
 
@@ -5200,10 +5230,7 @@ EXIT:
 
   FreePool (IfrNvData);
 
-  if (File != NULL) {
-    FreePool (File);
-    File = NULL;
-  }
+  SECUREBOOT_FREE_NON_NULL (File);
 
   return EFI_SUCCESS;
 }

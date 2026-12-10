@@ -9,8 +9,7 @@
     DEN0056A_System_Control_and_Management_Interface.pdf
 **/
 
-#ifndef SCMI_PRIVATE_H_
-#define SCMI_PRIVATE_H_
+#pragma once
 
 // SCMI protocol IDs.
 typedef enum {
@@ -82,11 +81,12 @@ typedef struct {
 
 /** Return a pointer to the message payload.
 
-  @param[out] Payload         Holds pointer to the message payload.
+  @param[out]  Payload  Holds pointer to the message payload.
 
-  @retval EFI_SUCCESS         Payload holds a valid message payload pointer.
-  @retval EFI_TIMEOUT         Time out error if MTL channel is busy.
-  @retval EFI_UNSUPPORTED     If MTL channel is unsupported.
+  @retval EFI_SUCCESS            Payload holds a valid message payload pointer.
+  @retval EFI_INVALID_PARAMETER  Invalid input.
+  @retval EFI_TIMEOUT            Time out error if MTL channel is busy.
+  @retval EFI_UNSUPPORTED        If MTL channel is unsupported.
 **/
 EFI_STATUS
 ScmiCommandGetPayload (
@@ -98,19 +98,20 @@ ScmiCommandGetPayload (
   This function uses a MTL channel to transfer message to SCP
   and waits for a response.
 
-  @param[in]   Command      Pointer to the SCMI command (Protocol ID
-                            and Message ID)
+  @param[in]      Command        Pointer to the SCMI command (Protocol ID and
+                                 Message ID)
 
-  @param[in,out] PayloadLength   SCMI command message length.
+  @param[in,out]  PayloadLength  SCMI command message length.
 
-  @param[out] OPTIONAL  ReturnValues   Pointer to SCMI response.
+  @param[out]     ReturnValues   Optional pointer to the SCMI response.
 
-  @retval OUT EFI_SUCCESS       Command sent and message received successfully.
-  @retval OUT EFI_UNSUPPORTED   Channel not supported.
-  @retval OUT EFI_TIMEOUT       Timeout on the channel.
-  @retval OUT EFI_DEVICE_ERROR  Channel not ready.
-  @retval OUT EFI_DEVICE_ERROR  Message Header corrupted.
-  @retval OUT EFI_DEVICE_ERROR  SCMI error.
+  @retval EFI_SUCCESS            Command sent and message received
+                                 successfully.
+  @retval EFI_DEVICE_ERROR       Channel not ready, response message header
+                                 corrupted, or SCP returned an SCMI error.
+  @retval EFI_INVALID_PARAMETER  Invalid input.
+  @retval EFI_TIMEOUT            Timeout on the channel.
+  @retval EFI_UNSUPPORTED        Channel not supported.
 **/
 EFI_STATUS
 ScmiCommandExecute (
@@ -121,13 +122,13 @@ ScmiCommandExecute (
 
 /** Return protocol version from SCP for a given protocol ID.
 
-  @param[in]  Protocol ID    Protocol ID.
-  @param[out] Version        Pointer to version of the protocol.
+  @param[in]   ProtocolId  Protocol ID.
+  @param[out]  Version     Pointer to version of the protocol.
 
-  @retval EFI_SUCCESS       Version holds a valid version received
-                             from the SCP.
-  @retval EFI_DEVICE_ERROR  SCMI error.
-  @retval !(EFI_SUCCESS)    Other errors.
+  @retval EFI_SUCCESS            Version holds a valid version received from
+                                 the SCP.
+  @retval EFI_DEVICE_ERROR       SCMI error.
+  @retval EFI_INVALID_PARAMETER  Invalid input.
 **/
 EFI_STATUS
 ScmiGetProtocolVersion (
@@ -137,12 +138,11 @@ ScmiGetProtocolVersion (
 
 /** Return protocol attributes from SCP for a given protocol ID.
 
-  @param[in]  Protocol ID    Protocol ID.
-  @param[out] ReturnValues   Pointer to attributes of the protocol.
+  @param[in]   ProtocolId    Protocol ID.
+  @param[out]  ReturnValues  Pointer to attributes of the protocol.
 
-  @retval EFI_SUCCESS       ReturnValues points to protocol attributes.
-  @retval EFI_DEVICE_ERROR  SCMI error.
-  @retval !(EFI_SUCCESS)    Other errors.
+  @retval EFI_SUCCESS            ReturnValues points to protocol attributes.
+  @retval EFI_DEVICE_ERROR       SCMI error.
 **/
 EFI_STATUS
 ScmiGetProtocolAttributes (
@@ -152,18 +152,16 @@ ScmiGetProtocolAttributes (
 
 /** Return protocol message attributes from SCP for a given protocol ID.
 
-  @param[in]  Protocol ID    Protocol ID.
+  @param[in]   ProtocolId    Protocol ID.
 
-  @param[out] Attributes     Pointer to attributes of the protocol.
+  @param[out]  ReturnValues  Pointer to attributes of the protocol.
 
-  @retval EFI_SUCCESS       ReturnValues points to protocol message attributes.
-  @retval EFI_DEVICE_ERROR  SCMI error.
-  @retval !(EFI_SUCCESS)    Other errors.
+  @retval EFI_SUCCESS            ReturnValues points to protocol message
+                                 attributes.
+  @retval EFI_DEVICE_ERROR       SCMI error.
 **/
 EFI_STATUS
 ScmiGetProtocolMessageAttributes (
   IN  SCMI_PROTOCOL_ID  ProtocolId,
   OUT UINT32            **ReturnValues
   );
-
-#endif /* SCMI_PRIVATE_H_ */

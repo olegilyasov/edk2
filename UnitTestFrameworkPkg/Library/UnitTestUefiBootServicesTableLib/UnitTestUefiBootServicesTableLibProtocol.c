@@ -521,7 +521,6 @@ UnitTestInstallProtocolInterfaceNotify (
   PROTOCOL_ENTRY      *ProtEntry;
   IHANDLE             *Handle;
   EFI_STATUS          Status;
-  VOID                *ExistingInterface;
 
   //
   // returns EFI_INVALID_PARAMETER if InterfaceType is invalid.
@@ -545,7 +544,14 @@ UnitTestInstallProtocolInterfaceNotify (
   Handle = NULL;
 
   if (*UserHandle != NULL) {
-    Status = UnitTestHandleProtocol (*UserHandle, Protocol, (VOID **)&ExistingInterface);
+    Status = UnitTestOpenProtocol (
+               *UserHandle,
+               Protocol,
+               NULL,
+               gImageHandle,
+               NULL,
+               EFI_OPEN_PROTOCOL_TEST_PROTOCOL
+               );
     if (!EFI_ERROR (Status)) {
       return EFI_INVALID_PARAMETER;
     }
@@ -586,12 +592,6 @@ UnitTestInstallProtocolInterfaceNotify (
     InitializeListHead (&Handle->Protocols);
 
     //
-    // Initialize the Key to show that the handle has been created/modified
-    //
-    gHandleDatabaseKey++;
-    Handle->Key = gHandleDatabaseKey;
-
-    //
     // Add this handle to the list global list of all handles
     // in the system
     //
@@ -603,6 +603,12 @@ UnitTestInstallProtocolInterfaceNotify (
       goto Done;
     }
   }
+
+  //
+  // Initialize/update the Key to show that the handle has been created/modified
+  //
+  gHandleDatabaseKey++;
+  Handle->Key = gHandleDatabaseKey;
 
   //
   // Each interface that is added must be unique

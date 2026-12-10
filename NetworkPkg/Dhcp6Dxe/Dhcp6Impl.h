@@ -7,8 +7,7 @@
 
 **/
 
-#ifndef __EFI_DHCP6_IMPL_H__
-#define __EFI_DHCP6_IMPL_H__
+#pragma once
 
 #include <Uefi.h>
 
@@ -149,8 +148,8 @@ STATIC_ASSERT (
   );
 
 // This is the size of IA_NA without options (16)
-#define DHCP6_MIN_SIZE_OF_IA_NA  DHCP6_SIZE_OF_COMBINED_CODE_AND_LEN + \
-                                 DHCP6_SIZE_OF_COMBINED_IAID_T1_T2
+#define DHCP6_MIN_SIZE_OF_IA_NA  (DHCP6_SIZE_OF_COMBINED_CODE_AND_LEN + \
+                                  DHCP6_SIZE_OF_COMBINED_IAID_T1_T2)
 STATIC_ASSERT (
   DHCP6_MIN_SIZE_OF_IA_NA == 16,
   "Minimum combined size of IA_TA per RFC 8415"
@@ -616,5 +615,3 @@ EfiDhcp6Parse (
   IN OUT UINT32                *OptionCount,
   OUT EFI_DHCP6_PACKET_OPTION  *PacketOptionList[]  OPTIONAL
   );
-
-#endif

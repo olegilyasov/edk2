@@ -379,7 +379,11 @@ BmGetDescriptionFromDiskInfo (
                              );
     if (!EFI_ERROR (Status)) {
       Description = AllocateZeroPool ((ModelNameLength + SerialNumberLength + 2) * sizeof (CHAR16));
-      ASSERT (Description != NULL);
+      if (Description == NULL) {
+        ASSERT (Description != NULL);
+        return NULL;
+      }
+
       for (Index = 0; Index + 1 < ModelNameLength; Index += 2) {
         Description[Index]     = (CHAR16)IdentifyData.ModelName[Index + 1];
         Description[Index + 1] = (CHAR16)IdentifyData.ModelName[Index];
@@ -410,7 +414,10 @@ BmGetDescriptionFromDiskInfo (
                              );
     if (!EFI_ERROR (Status)) {
       Description = AllocateZeroPool ((VENDOR_IDENTIFICATION_LENGTH + PRODUCT_IDENTIFICATION_LENGTH + 2) * sizeof (CHAR16));
-      ASSERT (Description != NULL);
+      if (Description == NULL) {
+        ASSERT (Description != NULL);
+        return NULL;
+      }
 
       //
       // Per SCSI spec, EFI_SCSI_INQUIRY_DATA.Reserved_5_95[3 - 10] save the Verdor identification
@@ -571,7 +578,11 @@ BmGetUsbDescription (
 
   DescMaxSize = StrSize (Manufacturer) + StrSize (Product) + StrSize (SerialNumber);
   Description = AllocateZeroPool (DescMaxSize);
-  ASSERT (Description != NULL);
+  if (Description == NULL) {
+    ASSERT (Description != NULL);
+    return NULL;
+  }
+
   StrCatS (Description, DescMaxSize/sizeof (CHAR16), Manufacturer);
   StrCatS (Description, DescMaxSize/sizeof (CHAR16), L" ");
 
@@ -602,7 +613,7 @@ BmGetUsbDescription (
 
   @param Handle                Controller handle.
 
-  @return  The description string.
+  @return  The description string or NULL if the string could not be created.
 **/
 CHAR16 *
 BmGetNetworkDescription (
@@ -734,7 +745,11 @@ BmGetNetworkDescription (
   //
   DescriptionSize = sizeof (L"HTTPv6 (MAC:112233445566 VLAN65535)");
   Description     = AllocatePool (DescriptionSize);
-  ASSERT (Description != NULL);
+  if (Description == NULL) {
+    ASSERT (Description != NULL);
+    return NULL;
+  }
+
   UnicodeSPrint (
     Description,
     DescriptionSize,
@@ -819,7 +834,7 @@ BmGetNvmeDescription (
   EFI_NVM_EXPRESS_PASS_THRU_COMMAND_PACKET  CommandPacket;
   EFI_NVM_EXPRESS_COMMAND                   Command;
   EFI_NVM_EXPRESS_COMPLETION                Completion;
-  NVME_ADMIN_CONTROLLER_DATA                ControllerData;
+  NVME_ADMIN_CONTROLLER_DATA                *ControllerData;
   CHAR16                                    *Description;
   CHAR16                                    *Char;
   UINTN                                     Index;
@@ -846,6 +861,15 @@ BmGetNvmeDescription (
   Status = gBS->HandleProtocol (Handle, &gEfiNvmExpressPassThruProtocolGuid, (VOID **)&NvmePassthru);
   ASSERT_EFI_ERROR (Status);
 
+  ControllerData = AllocateAlignedPages (
+                     EFI_SIZE_TO_PAGES (sizeof (NVME_ADMIN_CONTROLLER_DATA)),
+                     NvmePassthru->Mode->IoAlign
+                     );
+  if (ControllerData == NULL) {
+    return NULL;
+  }
+
+  ZeroMem (ControllerData, sizeof (NVME_ADMIN_CONTROLLER_DATA));
   ZeroMem (&CommandPacket, sizeof (EFI_NVM_EXPRESS_PASS_THRU_COMMAND_PACKET));
   ZeroMem (&Command, sizeof (EFI_NVM_EXPRESS_COMMAND));
   ZeroMem (&Completion, sizeof (EFI_NVM_EXPRESS_COMPLETION));
@@ -858,8 +882,8 @@ BmGetNvmeDescription (
   Command.Nsid                 = 0;
   CommandPacket.NvmeCmd        = &Command;
   CommandPacket.NvmeCompletion = &Completion;
-  CommandPacket.TransferBuffer = &ControllerData;
-  CommandPacket.TransferLength = sizeof (ControllerData);
+  CommandPacket.TransferBuffer = ControllerData;
+  CommandPacket.TransferLength = sizeof (NVME_ADMIN_CONTROLLER_DATA);
   CommandPacket.CommandTimeout = EFI_TIMER_PERIOD_SECONDS (5);
   CommandPacket.QueueType      = NVME_ADMIN_QUEUE;
   //
@@ -875,24 +899,25 @@ BmGetNvmeDescription (
                            NULL
                            );
   if (EFI_ERROR (Status)) {
+    FreeAlignedPages (ControllerData, EFI_SIZE_TO_PAGES (sizeof (NVME_ADMIN_CONTROLLER_DATA)));
     return NULL;
   }
 
   Description = AllocateZeroPool (
-                  (ARRAY_SIZE (ControllerData.Mn) + 1
-                   + ARRAY_SIZE (ControllerData.Sn) + 1
+                  (ARRAY_SIZE (ControllerData->Mn) + 1
+                   + ARRAY_SIZE (ControllerData->Sn) + 1
                    + MAXIMUM_VALUE_CHARACTERS + 1
                   ) * sizeof (CHAR16)
                   );
   if (Description != NULL) {
     Char = Description;
-    for (Index = 0; Index < ARRAY_SIZE (ControllerData.Mn); Index++) {
-      *(Char++) = (CHAR16)ControllerData.Mn[Index];
+    for (Index = 0; Index < ARRAY_SIZE (ControllerData->Mn); Index++) {
+      *(Char++) = (CHAR16)ControllerData->Mn[Index];
     }
 
     *(Char++) = L' ';
-    for (Index = 0; Index < ARRAY_SIZE (ControllerData.Sn); Index++) {
-      *(Char++) = (CHAR16)ControllerData.Sn[Index];
+    for (Index = 0; Index < ARRAY_SIZE (ControllerData->Sn); Index++) {
+      *(Char++) = (CHAR16)ControllerData->Sn[Index];
     }
 
     *(Char++) = L' ';
@@ -905,6 +930,8 @@ BmGetNvmeDescription (
       );
     BmEliminateExtraSpaces (Description);
   }
+
+  FreeAlignedPages (ControllerData, EFI_SIZE_TO_PAGES (sizeof (NVME_ADMIN_CONTROLLER_DATA)));
 
   return Description;
 }
@@ -1027,7 +1054,7 @@ BM_GET_BOOT_DESCRIPTION  mBmBootDescriptionHandlers[] = {
 
   @param Handle                Controller handle.
 
-  @return  The description string.
+  @return  The description string or NULL if the string could not be created.
 **/
 CHAR16 *
 BmGetBootDescription (
@@ -1053,7 +1080,11 @@ BmGetBootDescription (
       // ONLY for core provided boot description handler.
       //
       Temp = AllocatePool (StrSize (DefaultDescription) + sizeof (mBmUefiPrefix));
-      ASSERT (Temp != NULL);
+      if (Temp == NULL) {
+        ASSERT (Temp != NULL);
+        return NULL;
+      }
+
       StrCpyS (Temp, (StrSize (DefaultDescription) + sizeof (mBmUefiPrefix)) / sizeof (CHAR16), mBmUefiPrefix);
       StrCatS (Temp, (StrSize (DefaultDescription) + sizeof (mBmUefiPrefix)) / sizeof (CHAR16), DefaultDescription);
       FreePool (DefaultDescription);
@@ -1117,7 +1148,10 @@ BmMakeBootOptionDescriptionUnique (
   }
 
   Visited = AllocateZeroPool (sizeof (BOOLEAN) * BootOptionCount);
-  ASSERT (Visited != NULL);
+  if (Visited == NULL) {
+    ASSERT (Visited != NULL);
+    return;
+  }
 
   for (Base = 0; Base < BootOptionCount; Base++) {
     if (!Visited[Base]) {

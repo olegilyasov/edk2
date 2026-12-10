@@ -9,8 +9,7 @@
 *
 **/
 
-#ifndef OEM_MISC_LIB_H_
-#define OEM_MISC_LIB_H_
+#pragma once
 
 #include <Uefi.h>
 #include <IndustryStandard/SmBios.h>
@@ -61,6 +60,7 @@ typedef enum {
   ProcessorPartNumType04,
   ProcessorSerialNumType04,
   ProcessorVersionType04,
+  ProcessorSocketTypeType04,
   SmbiosHiiStringFieldMax
 } OEM_MISC_SMBIOS_HII_STRING_FIELD;
 
@@ -267,5 +267,3 @@ EFIAPI
 OemGetEmbeddedControllerFirmwareRelease (
   VOID
   );
-
-#endif // OEM_MISC_LIB_H_

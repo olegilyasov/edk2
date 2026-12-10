@@ -1001,7 +1001,6 @@ Ip6InitDADProcess (
     return EFI_SUCCESS;
   }
 
-  Status   = EFI_SUCCESS;
   IpSb     = IpIf->Service;
   DadXmits = &IpSb->Ip6ConfigInstance.DadXmits;
 
@@ -1175,7 +1174,12 @@ Ip6SendRouterSolicit (
   //
 
   IcmpHead = (IP6_ICMP_INFORMATION_HEAD *)NetbufAllocSpace (Packet, sizeof (IP6_ICMP_INFORMATION_HEAD), FALSE);
-  ASSERT (IcmpHead != NULL);
+  if (IcmpHead == NULL) {
+    ASSERT (IcmpHead != NULL);
+    NetbufFree (Packet);
+    return EFI_OUT_OF_RESOURCES;
+  }
+
   ZeroMem (IcmpHead, sizeof (IP6_ICMP_INFORMATION_HEAD));
   IcmpHead->Head.Type = ICMP_V6_ROUTER_SOLICIT;
   IcmpHead->Head.Code = 0;
@@ -1187,7 +1191,12 @@ Ip6SendRouterSolicit (
                                                  sizeof (IP6_ETHER_ADDR_OPTION),
                                                  FALSE
                                                  );
-    ASSERT (LinkLayerOption != NULL);
+    if (LinkLayerOption == NULL) {
+      ASSERT (LinkLayerOption != NULL);
+      NetbufFree (Packet);
+      return EFI_OUT_OF_RESOURCES;
+    }
+
     LinkLayerOption->Type   = Ip6OptionEtherSource;
     LinkLayerOption->Length = (UINT8)sizeof (IP6_ETHER_ADDR_OPTION);
     CopyMem (LinkLayerOption->EtherAddr, SourceLinkAddress, 6);
@@ -1281,7 +1290,12 @@ Ip6SendNeighborAdvertise (
   //
 
   IcmpHead = (IP6_ICMP_INFORMATION_HEAD *)NetbufAllocSpace (Packet, sizeof (IP6_ICMP_INFORMATION_HEAD), FALSE);
-  ASSERT (IcmpHead != NULL);
+  if (IcmpHead == NULL) {
+    ASSERT (IcmpHead != NULL);
+    NetbufFree (Packet);
+    return EFI_OUT_OF_RESOURCES;
+  }
+
   ZeroMem (IcmpHead, sizeof (IP6_ICMP_INFORMATION_HEAD));
   IcmpHead->Head.Type = ICMP_V6_NEIGHBOR_ADVERTISE;
   IcmpHead->Head.Code = 0;
@@ -1299,7 +1313,12 @@ Ip6SendNeighborAdvertise (
   }
 
   Target = (EFI_IPv6_ADDRESS *)NetbufAllocSpace (Packet, sizeof (EFI_IPv6_ADDRESS), FALSE);
-  ASSERT (Target != NULL);
+  if (Target == NULL) {
+    ASSERT (Target != NULL);
+    NetbufFree (Packet);
+    return EFI_OUT_OF_RESOURCES;
+  }
+
   IP6_COPY_ADDRESS (Target, TargetIp6Address);
 
   LinkLayerOption = (IP6_ETHER_ADDR_OPTION *)NetbufAllocSpace (
@@ -1307,7 +1326,12 @@ Ip6SendNeighborAdvertise (
                                                sizeof (IP6_ETHER_ADDR_OPTION),
                                                FALSE
                                                );
-  ASSERT (LinkLayerOption != NULL);
+  if (LinkLayerOption == NULL) {
+    ASSERT (LinkLayerOption != NULL);
+    NetbufFree (Packet);
+    return EFI_OUT_OF_RESOURCES;
+  }
+
   LinkLayerOption->Type   = Ip6OptionEtherTarget;
   LinkLayerOption->Length = 1;
   CopyMem (LinkLayerOption->EtherAddr, TargetLinkAddress, 6);
@@ -1415,13 +1439,23 @@ Ip6SendNeighborSolicit (
   // Fill in the ICMP header, Target address, and Source link-layer address.
   //
   IcmpHead = (IP6_ICMP_INFORMATION_HEAD *)NetbufAllocSpace (Packet, sizeof (IP6_ICMP_INFORMATION_HEAD), FALSE);
-  ASSERT (IcmpHead != NULL);
+  if (IcmpHead == NULL) {
+    ASSERT (IcmpHead != NULL);
+    NetbufFree (Packet);
+    return EFI_OUT_OF_RESOURCES;
+  }
+
   ZeroMem (IcmpHead, sizeof (IP6_ICMP_INFORMATION_HEAD));
   IcmpHead->Head.Type = ICMP_V6_NEIGHBOR_SOLICIT;
   IcmpHead->Head.Code = 0;
 
   Target = (EFI_IPv6_ADDRESS *)NetbufAllocSpace (Packet, sizeof (EFI_IPv6_ADDRESS), FALSE);
-  ASSERT (Target != NULL);
+  if (Target == NULL) {
+    ASSERT (Target != NULL);
+    NetbufFree (Packet);
+    return EFI_OUT_OF_RESOURCES;
+  }
+
   IP6_COPY_ADDRESS (Target, TargetIp6Address);
 
   LinkLayerOption = NULL;
@@ -1434,7 +1468,12 @@ Ip6SendNeighborSolicit (
                                                  sizeof (IP6_ETHER_ADDR_OPTION),
                                                  FALSE
                                                  );
-    ASSERT (LinkLayerOption != NULL);
+    if (LinkLayerOption == NULL) {
+      ASSERT (LinkLayerOption != NULL);
+      NetbufFree (Packet);
+      return EFI_OUT_OF_RESOURCES;
+    }
+
     LinkLayerOption->Type   = Ip6OptionEtherSource;
     LinkLayerOption->Length = 1;
     CopyMem (LinkLayerOption->EtherAddr, SourceLinkAddress, 6);
@@ -1523,7 +1562,10 @@ Ip6ProcessNeighborSolicit (
     OptionLen = (UINT16)(Head->PayloadLength - IP6_ND_LENGTH);
     if (OptionLen != 0) {
       Option = NetbufGetByte (Packet, IP6_ND_LENGTH, NULL);
-      ASSERT (Option != NULL);
+      if (Option == NULL) {
+        ASSERT (Option != NULL);
+        goto Exit;
+      }
 
       //
       // All included options should have a length that is greater than zero.
@@ -1755,7 +1797,11 @@ Ip6ProcessNeighborAdvertise (
     OptionLen = (UINT16)(Head->PayloadLength - IP6_ND_LENGTH);
     if (OptionLen != 0) {
       Option = NetbufGetByte (Packet, IP6_ND_LENGTH, NULL);
-      ASSERT (Option != NULL);
+      if (Option == NULL) {
+        ASSERT (Option != NULL);
+        Status = EFI_OUT_OF_RESOURCES;
+        goto Exit;
+      }
 
       //
       // All included options should have a length that is greater than zero.
@@ -2012,7 +2058,10 @@ Ip6ProcessRouterAdvertise (
   OptionLen = (UINT16)(Head->PayloadLength - IP6_RA_LENGTH);
   if (OptionLen != 0) {
     Option = NetbufGetByte (Packet, IP6_RA_LENGTH, NULL);
-    ASSERT (Option != NULL);
+    if (Option == NULL) {
+      ASSERT (Option != NULL);
+      goto Exit;
+    }
 
     if (!Ip6IsNDOptionValid (Option, OptionLen)) {
       goto Exit;
@@ -2278,6 +2327,7 @@ Ip6ProcessRouterAdvertise (
           //
           if ((PrefixList == NULL) &&
               (PrefixOption.ValidLifetime != 0) &&
+              (IpSb->InterfaceId != NULL) &&
               (PrefixOption.PrefixLength + IpSb->InterfaceIdLen * 8 == 128)
               )
           {
@@ -2479,7 +2529,11 @@ Ip6ProcessRedirect (
   OptionLen = (UINT16)(Head->PayloadLength - IP6_REDITECT_LENGTH);
   if (OptionLen != 0) {
     Option = NetbufGetByte (Packet, IP6_REDITECT_LENGTH, NULL);
-    ASSERT (Option != NULL);
+    if (Option == NULL) {
+      ASSERT (Option != NULL);
+      Status = EFI_OUT_OF_RESOURCES;
+      goto Exit;
+    }
 
     if (!Ip6IsNDOptionValid (Option, OptionLen)) {
       goto Exit;
@@ -2511,10 +2565,15 @@ Ip6ProcessRedirect (
   // Check the options. The only interested option here is the target-link layer
   // address option.
   //
+  // Per RFC 4861 Section 4.6, every ND option length is in units of 8 octets,
+  // so the smallest valid option is 8 bytes (Length field = 1). Guard with
+  // ">= 8" instead of "> 0" to avoid parsing malformed trailing fragments
+  // that cannot form a complete option.
+  //
   Length          = Packet->TotalSize - 40;
   Option          = (UINT8 *)(IcmpDest + 1);
   LinkLayerOption = NULL;
-  while (Length > 0) {
+  while (Length >= 8) {
     switch (*Option) {
       case Ip6OptionEtherTarget:
 

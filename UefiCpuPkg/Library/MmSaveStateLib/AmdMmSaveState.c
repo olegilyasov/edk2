@@ -103,7 +103,7 @@ CONST CPU_MM_SAVE_STATE_REGISTER_RANGE  mCpuRegisterRanges[] = {
                         from the save state.
 
   @retval EFI_SUCCESS           The register was read from Save State.
-  @retval EFI_INVALID_PARAMTER  Buffer is NULL.
+  @retval EFI_INVALID_PARAMETER Buffer is NULL.
   @retval EFI_UNSUPPORTED       This function does not support reading Register.
   @retval EFI_NOT_FOUND         If desired Register not found.
 **/
@@ -206,7 +206,7 @@ MmSaveStateReadRegister (
   @param[in] Buffer    Upon entry, this holds the new CPU register value.
 
   @retval EFI_SUCCESS           The register was written to Save State.
-  @retval EFI_INVALID_PARAMTER  Buffer is NULL.
+  @retval EFI_INVALID_PARAMETER Buffer is NULL.
   @retval EFI_UNSUPPORTED       This function does not support writing Register.
   @retval EFI_NOT_FOUND         If desired Register not found.
 **/
@@ -342,7 +342,7 @@ MmSaveStateGetRegisterIndex (
 
   @retval EFI_SUCCESS           The register was read from Save State.
   @retval EFI_NOT_FOUND         The register is not defined for the Save State of Processor.
-  @retval EFI_INVALID_PARAMTER  This or Buffer is NULL.
+  @retval EFI_INVALID_PARAMETER This or Buffer is NULL.
 
 **/
 EFI_STATUS
@@ -353,6 +353,8 @@ MmSaveStateReadRegisterByIndex (
   OUT VOID  *Buffer
   )
 {
+  UINT64  TmpVal;
+
   if (RegisterIndex == 0) {
     return EFI_NOT_FOUND;
   }
@@ -375,13 +377,14 @@ MmSaveStateReadRegisterByIndex (
   // Write lower 32-bits of return buffer
   //
   if (NeedSysCall () == TRUE) {
-    *(UINT32 *)Buffer = (UINT32)SysCall (
-                                  SMM_SC_SVST_READ,
-                                  CpuIndex,
-                                  (UINTN)((UINT8 *)gMmst->CpuSaveState[CpuIndex]
-                                          + mCpuWidthOffset[RegisterIndex].Offset64Lo),
-                                  MIN (4, Width)
-                                  );
+    TmpVal = SysCall (
+               SMM_SC_SVST_READ,
+               CpuIndex,
+               (UINTN)((UINT8 *)gMmst->CpuSaveState[CpuIndex]
+                       + mCpuWidthOffset[RegisterIndex].Offset64Lo),
+               MIN (4, Width)
+               );
+    CopyMem (Buffer, &TmpVal, MIN (4, Width));
   } else {
     CopyMem (
       Buffer,
@@ -395,12 +398,14 @@ MmSaveStateReadRegisterByIndex (
     // Write upper 32-bits of return buffer
     //
     if (NeedSysCall () == TRUE) {
-      *((UINT32 *)Buffer + 1) = (UINT32)SysCall (
-                                          SMM_SC_SVST_READ,
-                                          CpuIndex,
-                                          (UINTN)((UINT8 *)gMmst->CpuSaveState[CpuIndex] + mCpuWidthOffset[RegisterIndex].Offset64Hi),
-                                          Width - 4
-                                          );
+      TmpVal = SysCall (
+                 SMM_SC_SVST_READ,
+                 CpuIndex,
+                 (UINTN)((UINT8 *)gMmst->CpuSaveState[CpuIndex]
+                         + mCpuWidthOffset[RegisterIndex].Offset64Hi),
+                 Width - 4
+                 );
+      CopyMem ((UINT8 *)Buffer + 4, &TmpVal, Width - 4);
     } else {
       CopyMem (
         (UINT8 *)Buffer + 4,

@@ -21,8 +21,7 @@
 
 **/
 
-#ifndef ARM_FFA_PART_INFO_H_
-#define ARM_FFA_PART_INFO_H_
+#pragma once
 
 /** Partition info flags used in FFA_PARTITION_INFO_GET
  *  See FF-A spec chapter 13.8 FFA_PARTITION_INFO_GET
@@ -33,7 +32,8 @@
 #define FFA_PART_INFO_FLAG_TYPE_DESC   0
 
 #define FFA_PART_INFO_IDX_MASK        0xffff
-#define FFA_PART_INFO_START_TAG_MASK  0xffff
+#define FFA_PART_INFO_TAG_MASK        0xffff
+#define FFA_PART_INFO_DESC_SIZE_MASK  0xffff
 
 /** macro used in FFA_PARTITION_INFO_GET_REGS request
  *  See FF-A spec chapter 13.9 FFA_PARTITION_INFO_GET_REGS
@@ -47,6 +47,7 @@
 #define FFA_PART_INFO_METADATA_LAST_IDX_SHIFT     0
 #define FFA_PART_INFO_METADATA_CURRENT_IDX_SHIFT  16
 #define FFA_PART_INFO_METADATA_TAG_SHIFT          32
+#define FFA_PART_INFO_METADATA_DESC_SIZE_SHIFT    48
 
 /** Partition properties values in EFI_FFA_PART_INFO_DESC->PartitionProps
  *  See FF-A spec chapter 6.2 partition discovery.
@@ -96,4 +97,32 @@ typedef struct {
   UINT32          PartitionUuid[4];
 } EFI_FFA_PART_INFO_DESC;
 
-#endif
+/** Partition information Descriptor in the FF-A v1.3 BETA0 spec.
+ *  See FF-A spec chapter 6.2 partition discovery.
+ */
+typedef struct {
+  /// 16-bit ID of the partition, stream or auxiliary endpoint
+  UINT16          PartitionId;
+
+  /// Number of execution contexts implemented by this partition
+  EXEC_CONTEXT    ExecContextCountOrProxyPartitionId;
+
+  /// Flags to specify partition properties for the UUID described by this descriptor
+  UINT32          PartitionProps;
+
+  /// A UUID associated with the partition, stream or auxiliary endpoint
+  UINT32          ProtocolUuid[4];
+
+  /// A UUID to uniquely identify the partition image
+  UINT32          ImageUuid[4];
+
+  /// Negotiated FF-A version.
+  UINT32          PartitionFfaVersion;
+
+  /// Flags to specify Inter-partition setup protocol message support for the UUID
+  /// described by this descriptor
+  UINT8           InterPartitionProtocolMsgs;
+
+  /// Reserved (SBZ)
+  UINT8           Reserved[3];
+} EFI_FFA_PART_INFO_DESC_1_3_BETA0;

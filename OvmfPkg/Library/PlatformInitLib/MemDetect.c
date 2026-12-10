@@ -115,12 +115,12 @@ PlatformScanE820Tdx (
   Hob.Raw = (UINT8 *)(UINTN)FixedPcdGet32 (PcdOvmfSecGhcbBase);
 
   while (!END_OF_HOB_LIST (Hob)) {
-    if (Hob.Header->HobType == EFI_HOB_TYPE_RESOURCE_DESCRIPTOR) {
-      if ((Hob.ResourceDescriptor->ResourceType == EFI_RESOURCE_MEMORY_UNACCEPTED) ||
-          (Hob.ResourceDescriptor->ResourceType == EFI_RESOURCE_SYSTEM_MEMORY))
+    if (IS_RESOURCE_DESCRIPTOR_HOB (Hob)) {
+      if ((Hob.ResourceDescriptor2->ResourceType == EFI_RESOURCE_MEMORY_UNACCEPTED) ||
+          (Hob.ResourceDescriptor2->ResourceType == EFI_RESOURCE_SYSTEM_MEMORY))
       {
-        E820Entry.BaseAddr = Hob.ResourceDescriptor->PhysicalStart;
-        E820Entry.Length   = Hob.ResourceDescriptor->ResourceLength;
+        E820Entry.BaseAddr = Hob.ResourceDescriptor2->PhysicalStart;
+        E820Entry.Length   = Hob.ResourceDescriptor2->ResourceLength;
         E820Entry.Type     = EfiAcpiAddressRangeMemory;
         Callback (&E820Entry, PlatformInfoHob);
       }
@@ -157,8 +157,17 @@ PlatformGetFirstNonAddressCB (
 }
 
 /**
-  Store the low (below 4G) memory size in
-  PlatformInfoHob->LowMemory
+  Store the low memory size in PlatformInfoHob->LowMemory.
+
+  The first memory block with base address zero is considered "low memory".
+  Traditionally this has been all memory below 4G.  When running under SVSM
+  there are multiple memory blocks below 4G though, because SVSM caves out a
+  chunk of memory for itself.  Only the first of these blocks is considered
+  low memory.
+
+  Multiple blocks without gap inbetween are grouped together.
+  This is required for TDX which has two low memory descriptors
+  (accepted and unaccepted).
 **/
 STATIC
 VOID
@@ -167,21 +176,16 @@ PlatformGetLowMemoryCB (
   IN OUT EFI_HOB_PLATFORM_INFO  *PlatformInfoHob
   )
 {
-  UINT64  Candidate;
-
   if (E820Entry->Type != EfiAcpiAddressRangeMemory) {
     return;
   }
 
-  Candidate = E820Entry->BaseAddr + E820Entry->Length;
-  if (Candidate >= BASE_4GB) {
+  if (E820Entry->BaseAddr != PlatformInfoHob->LowMemory) {
     return;
   }
 
-  if (PlatformInfoHob->LowMemory < Candidate) {
-    DEBUG ((DEBUG_INFO, "%a: LowMemory=0x%Lx\n", __func__, Candidate));
-    PlatformInfoHob->LowMemory = (UINT32)Candidate;
-  }
+  PlatformInfoHob->LowMemory += (UINT32)E820Entry->Length;
+  DEBUG ((DEBUG_INFO, "%a: LowMemory=0x%Lx\n", __func__, PlatformInfoHob->LowMemory));
 }
 
 /**
@@ -201,7 +205,9 @@ PlatformAddHobCB (
 
   switch (E820Entry->Type) {
     case EfiAcpiAddressRangeMemory:
-      if (Base >= BASE_4GB) {
+      if (End <= PlatformInfoHob->LowMemory) {
+        // nothing, handled by PlatformGetLowMemoryCB()
+      } else {
         //
         // Round up the start address, and round down the end address.
         //
@@ -217,6 +223,22 @@ PlatformAddHobCB (
     case EfiAcpiAddressRangeReserved:
       BuildResourceDescriptorHob (EFI_RESOURCE_MEMORY_RESERVED, 0, Base, End - Base);
       DEBUG ((DEBUG_INFO, "%a: Reserved [0x%Lx, 0x%Lx)\n", __func__, Base, End));
+      break;
+    case EfiAcpiAddressRangeSoftReserved:
+      BuildResourceDescriptorHob (
+        EFI_RESOURCE_SYSTEM_MEMORY,
+        EFI_RESOURCE_ATTRIBUTE_PRESENT |
+        EFI_RESOURCE_ATTRIBUTE_INITIALIZED |
+        EFI_RESOURCE_ATTRIBUTE_UNCACHEABLE |
+        EFI_RESOURCE_ATTRIBUTE_WRITE_COMBINEABLE |
+        EFI_RESOURCE_ATTRIBUTE_WRITE_THROUGH_CACHEABLE |
+        EFI_RESOURCE_ATTRIBUTE_WRITE_BACK_CACHEABLE |
+        EFI_RESOURCE_ATTRIBUTE_TESTED |
+        EFI_RESOURCE_ATTRIBUTE_SPECIAL_PURPOSE,
+        Base,
+        End - Base
+        );
+      DEBUG ((DEBUG_INFO, "%a: SoftReserved [0x%Lx, 0x%Lx)\n", __func__, Base, End));
       break;
     default:
       DEBUG ((
@@ -398,43 +420,6 @@ PlatformScanE820 (
   return EFI_SUCCESS;
 }
 
-STATIC
-UINT64
-GetHighestSystemMemoryAddressFromPvhMemmap (
-  BOOLEAN  Below4gb
-  )
-{
-  struct hvm_memmap_table_entry  *Memmap;
-  UINT32                         MemmapEntriesCount;
-  struct hvm_memmap_table_entry  *Entry;
-  EFI_STATUS                     Status;
-  UINT32                         Loop;
-  UINT64                         HighestAddress;
-  UINT64                         EntryEnd;
-
-  HighestAddress = 0;
-
-  Status = GetPvhMemmapEntries (&Memmap, &MemmapEntriesCount);
-  ASSERT_EFI_ERROR (Status);
-
-  for (Loop = 0; Loop < MemmapEntriesCount; Loop++) {
-    Entry    = Memmap + Loop;
-    EntryEnd = Entry->addr + Entry->size;
-
-    if ((Entry->type == XEN_HVM_MEMMAP_TYPE_RAM) &&
-        (EntryEnd > HighestAddress))
-    {
-      if (Below4gb && (EntryEnd <= BASE_4GB)) {
-        HighestAddress = EntryEnd;
-      } else if (!Below4gb && (EntryEnd >= BASE_4GB)) {
-        HighestAddress = EntryEnd;
-      }
-    }
-  }
-
-  return HighestAddress;
-}
-
 VOID
 EFIAPI
 PlatformGetSystemMemorySizeBelow4gb (
@@ -444,14 +429,6 @@ PlatformGetSystemMemorySizeBelow4gb (
   EFI_STATUS  Status;
   UINT8       Cmos0x34;
   UINT8       Cmos0x35;
-
-  if ((PlatformInfoHob->HostBridgeDevId == CLOUDHV_DEVICE_ID) &&
-      (CcProbe () != CcGuestTypeIntelTdx))
-  {
-    // Get the information from PVH memmap
-    PlatformInfoHob->LowMemory = (UINT32)GetHighestSystemMemoryAddressFromPvhMemmap (TRUE);
-    return;
-  }
 
   Status = PlatformScanE820 (PlatformGetLowMemoryCB, PlatformInfoHob);
   if (!EFI_ERROR (Status) && (PlatformInfoHob->LowMemory > 0)) {
@@ -793,7 +770,7 @@ PlatformDynamicMmioWindow (
   UINT64  AddrSpace, MmioSpace;
 
   AddrSpace = LShiftU64 (1, PlatformInfoHob->PhysMemAddressWidth);
-  MmioSpace = LShiftU64 (1, PlatformInfoHob->PhysMemAddressWidth - 3);
+  MmioSpace = LShiftU64 (1, PlatformInfoHob->PhysMemAddressWidth - 2);
 
   if (PlatformInfoHob->PcdPciMmio64Override) {
     DEBUG ((DEBUG_INFO, "%a: using fwcfg override for mmio window\n", __func__));
@@ -1205,7 +1182,7 @@ QemuInitializeRamBelow1gb (
   )
 {
   if (PlatformInfoHob->SmmSmramRequire && PlatformInfoHob->Q35SmramAtDefaultSmbase) {
-    PlatformAddMemoryRangeHob (0, SMM_DEFAULT_SMBASE);
+    PlatformAddMemoryRangeHob (EFI_PAGE_SIZE, SMM_DEFAULT_SMBASE);
     PlatformAddReservedMemoryBaseSizeHob (
       SMM_DEFAULT_SMBASE,
       MCH_DEFAULT_SMBASE_SIZE,
@@ -1220,7 +1197,7 @@ QemuInitializeRamBelow1gb (
       BASE_512KB + BASE_128KB
       );
   } else {
-    PlatformAddMemoryRangeHob (0, BASE_512KB + BASE_128KB);
+    PlatformAddMemoryRangeHob (EFI_PAGE_SIZE, BASE_512KB + BASE_128KB);
   }
 }
 
@@ -1239,6 +1216,8 @@ PlatformQemuInitializeRam (
   EFI_STATUS     Status;
 
   DEBUG ((DEBUG_INFO, "%a called\n", __func__));
+
+  PlatformIgvmParamReserve ();
 
   //
   // Determine total memory size available

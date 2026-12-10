@@ -61,11 +61,11 @@ jobs:
 
     runs-on: ${{ inputs.runs-on }}
     container:
-      image: ${{ startswith(inputs.runs-on, 'ubuntu') && 'ghcr.io/tianocore/containers/fedora-40-dev:latest' || '' }}
+      image: ${{ startswith(inputs.runs-on, 'ubuntu') && 'ghcr.io/tianocore/containers/fedora-43-dev:latest' || '' }}
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - run: |
           git config --global --add safe.directory '*'
@@ -73,7 +73,7 @@ jobs:
         if: ${{ startsWith(inputs.runs-on, 'ubuntu') }}
 
       - name: Set up Python ${{ inputs.python-version }}
-        uses: actions/setup-python@v2
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ inputs.python-version }}
         if: ${{ !startsWith(inputs.runs-on, 'ubuntu') }}
@@ -103,7 +103,7 @@ jobs:
         name: 'Build Platform'
 
       - name: Upload Platform Build Logs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Platform Build Logs ${{ inputs.tool-chain }} ${{ inputs.target }} ${{ inputs.extra-build-args }}
           path: |

@@ -4,8 +4,7 @@
 
 **/
 
-#ifndef _VIRT_MM_COMM_DXE_H_
-#define _VIRT_MM_COMM_DXE_H_
+#pragma once
 
 /* communication buffer */
 
@@ -50,4 +49,16 @@ VirtMmHwPioTransfer (
   BOOLEAN  ToDevice
   );
 
-#endif /* _VIRT_MM_COMM_DXE_H_ */
+/* svsm hooks */
+
+BOOLEAN
+EFIAPI
+VirtMmSvsmProbe (
+  VOID
+  );
+
+EFI_STATUS
+EFIAPI
+VirtMmSvsmComm (
+  VOID
+  );

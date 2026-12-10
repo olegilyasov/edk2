@@ -9,8 +9,7 @@
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 
-#ifndef DEBUG_LIB_FDT_PL011_UART_WRITE_H_
-#define DEBUG_LIB_FDT_PL011_UART_WRITE_H_
+#pragma once
 
 /**
   (Copied from SerialPortWrite() in "MdePkg/Include/Library/SerialPortLib.h" at
@@ -36,4 +35,16 @@ DebugLibFdtPL011UartWrite (
   IN UINTN  NumberOfBytes
   );
 
-#endif
+/**
+  Retrieve the serial debug print error level override.
+
+  @param[out] Value  On success, the debug log level bitmask.
+
+  @retval EFI_SUCCESS            The debug level was retrieved successfully.
+  @retval EFI_INVALID_PARAMETER  Value is NULL.
+  @retval EFI_NOT_FOUND          The debug level is not available.
+**/
+EFI_STATUS
+GetSerialDebugPrintErrorLevel (
+  OUT UINT32  *Value
+  );

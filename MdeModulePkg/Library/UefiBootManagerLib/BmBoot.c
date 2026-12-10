@@ -4,6 +4,7 @@
 Copyright (c) 2019, NVIDIA CORPORATION. All rights reserved.
 Copyright (c) 2011 - 2021, Intel Corporation. All rights reserved.<BR>
 (C) Copyright 2015-2021 Hewlett Packard Enterprise Development LP<BR>
+Copyright (C) 2026 Advanced Micro Devices, Inc. All rights reserved.<BR>
 SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
@@ -14,6 +15,9 @@ EFI_RAM_DISK_PROTOCOL  *mRamDisk = NULL;
 
 EFI_BOOT_MANAGER_REFRESH_LEGACY_BOOT_OPTION  mBmRefreshLegacyBootOption = NULL;
 EFI_BOOT_MANAGER_LEGACY_BOOT                 mBmLegacyBoot              = NULL;
+
+STATIC EFI_EVENT  mBmVariablePolicyEvent    = NULL;
+STATIC BOOLEAN    mBmVariablePolicyNotified = FALSE;
 
 ///
 /// This GUID is used for an EFI Variable that stores the front device pathes
@@ -147,9 +151,8 @@ BmFindBootOptionInVariable (
   if (OptionNumber == LoadOptionNumberUnassigned) {
     BootOptions = EfiBootManagerGetLoadOptions (&BootOptionCount, LoadOptionTypeBoot);
 
-    // Only assert if the BootOption is non-zero
-    if ((BootOptions == NULL) && (BootOptionCount > 0)) {
-      ASSERT (BootOptions != NULL);
+    // If no boot options found
+    if (BootOptions == NULL) {
       return LoadOptionNumberUnassigned;
     }
 
@@ -214,7 +217,12 @@ BmAdjustFvFilePath (
          (VOID **)&LoadedImage
          );
   NewDevicePath = AppendDevicePathNode (DevicePathFromHandle (LoadedImage->DeviceHandle), FvFileNode);
-  FullPath      = BmAdjustFvFilePath (NewDevicePath);
+  if (NewDevicePath == NULL) {
+    ASSERT (NewDevicePath != NULL);
+    return NULL;
+  }
+
+  FullPath = BmAdjustFvFilePath (NewDevicePath);
   FreePool (NewDevicePath);
   if (FullPath != NULL) {
     return FullPath;
@@ -239,7 +247,13 @@ BmAdjustFvFilePath (
     }
 
     NewDevicePath = AppendDevicePathNode (DevicePathFromHandle (FvHandles[Index]), FvFileNode);
-    FullPath      = BmAdjustFvFilePath (NewDevicePath);
+    if (NewDevicePath == NULL) {
+      ASSERT (NewDevicePath != NULL);
+      FreePool (FvHandles);
+      return NULL;
+    }
+
+    FullPath = BmAdjustFvFilePath (NewDevicePath);
     FreePool (NewDevicePath);
     if (FullPath != NULL) {
       break;
@@ -524,7 +538,10 @@ BmFindUsbDevice (
   UINTN                     Index;
   BOOLEAN                   Matched;
 
-  ASSERT (UsbIoHandleCount != NULL);
+  if (UsbIoHandleCount == NULL) {
+    ASSERT (UsbIoHandleCount != NULL);
+    return NULL;
+  }
 
   //
   // Get all UsbIo Handles.
@@ -538,7 +555,7 @@ BmFindUsbDevice (
                   );
   if (EFI_ERROR (Status)) {
     *UsbIoHandleCount = 0;
-    UsbIoHandles      = NULL;
+    return NULL;
   }
 
   for (Index = 0; Index < *UsbIoHandleCount; ) {
@@ -622,6 +639,10 @@ BmExpandUsbDevicePath (
   ParentDevicePathSize = (UINTN)ShortformNode - (UINTN)FilePath;
   RemainingDevicePath  = NextDevicePathNode (ShortformNode);
   Handles              = BmFindUsbDevice (FilePath, ParentDevicePathSize, &HandleCount);
+  if (Handles == NULL) {
+    ASSERT (Handles != NULL);
+    return NULL;
+  }
 
   for (Index = 0; Index < HandleCount; Index++) {
     FilePath = AppendDevicePath (DevicePathFromHandle (Handles[Index]), RemainingDevicePath);
@@ -686,8 +707,7 @@ BmExpandFileDevicePath (
   EfiBootManagerConnectAll ();
   Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiSimpleFileSystemProtocolGuid, NULL, &HandleCount, &Handles);
   if (EFI_ERROR (Status)) {
-    HandleCount = 0;
-    Handles     = NULL;
+    return NULL;
   }
 
   GetNext      = (BOOLEAN)(FullPath == NULL);
@@ -709,6 +729,10 @@ BmExpandFileDevicePath (
           )
       {
         NextFullPath = AppendDevicePath (DevicePathFromHandle (Handles[Index]), FilePath);
+        if (NextFullPath == NULL) {
+          goto Exit;
+        }
+
         if (GetNext) {
           break;
         } else {
@@ -724,6 +748,7 @@ BmExpandFileDevicePath (
     }
   }
 
+Exit:
   if (Handles != NULL) {
     FreePool (Handles);
   }
@@ -759,8 +784,7 @@ BmExpandUriDevicePath (
   EfiBootManagerConnectAll ();
   Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiLoadFileProtocolGuid, NULL, &HandleCount, &Handles);
   if (EFI_ERROR (Status)) {
-    HandleCount = 0;
-    Handles     = NULL;
+    return NULL;
   }
 
   NextFullPath = NULL;
@@ -923,6 +947,11 @@ BmExpandPartitionDevicePath (
       // partial partition boot option. Second, check whether the instance could be connected.
       //
       Instance = GetNextDevicePathInstance (&TempNewDevicePath, &Size);
+      if (Instance == NULL) {
+        FreePool (CachedDevicePath);
+        return NULL;
+      }
+
       if (BmMatchPartitionDevicePathNode (Instance, (HARDDRIVE_DEVICE_PATH *)FilePath)) {
         //
         // Connect the device path instance, the device path point to hard drive media device path node
@@ -941,6 +970,11 @@ BmExpandPartitionDevicePath (
           //   2. ACPI()/PCI()/ATA()/Partition()/Partition(A2)/EFI/BootX64.EFI
           // For simplicity, only #1 is returned.
           //
+          if (TempDevicePath == NULL) {
+            FreePool (CachedDevicePath);
+            return NULL;
+          }
+
           FullPath = BmGetNextLoadOptionDevicePath (TempDevicePath, NULL);
           FreePool (TempDevicePath);
 
@@ -983,6 +1017,7 @@ BmExpandPartitionDevicePath (
   // to search all devices in the system for a matched partition
   //
   BlockIoBuffer       = NULL;
+  BlockIoHandleCount  = 0;
   MatchFound          = FALSE;
   ConnectAllAttempted = FALSE;
   do {
@@ -992,6 +1027,11 @@ BmExpandPartitionDevicePath (
 
     Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiBlockIoProtocolGuid, NULL, &BlockIoHandleCount, &BlockIoBuffer);
     if (EFI_ERROR (Status)) {
+      //
+      // No Block I/O handles found.  Set count to 0 and buffer to NULL and
+      // continue to allow search for Block I/O handles to be tried again after
+      // attempting a ConnectAll.
+      //
       BlockIoHandleCount = 0;
       BlockIoBuffer      = NULL;
     }
@@ -1010,7 +1050,11 @@ BmExpandPartitionDevicePath (
         // Find the matched partition device path
         //
         TempDevicePath = AppendDevicePath (BlockIoDevicePath, NextDevicePathNode (FilePath));
-        FullPath       = BmGetNextLoadOptionDevicePath (TempDevicePath, NULL);
+        if (TempDevicePath == NULL) {
+          continue;
+        }
+
+        FullPath = BmGetNextLoadOptionDevicePath (TempDevicePath, NULL);
         FreePool (TempDevicePath);
 
         if (FullPath != NULL) {
@@ -1103,7 +1147,10 @@ BmExpandMediaDevicePath (
     if (GetNext) {
       return NextFullPath;
     } else {
-      FreePool (NextFullPath);
+      if (NextFullPath != NULL) {
+        FreePool (NextFullPath);
+      }
+
       return NULL;
     }
   }
@@ -1160,7 +1207,11 @@ BmExpandMediaDevicePath (
     // Get the device path size of SimpleFileSystem handle
     //
     TempDevicePath = DevicePathFromHandle (SimpleFileSystemHandles[Index]);
-    TempSize       = GetDevicePathSize (TempDevicePath) - END_DEVICE_PATH_LENGTH;
+    if (TempDevicePath == NULL) {
+      goto Exit;
+    }
+
+    TempSize = GetDevicePathSize (TempDevicePath) - END_DEVICE_PATH_LENGTH;
     //
     // Check whether the device path of boot option is part of the SimpleFileSystem handle's device path
     //
@@ -1169,13 +1220,16 @@ BmExpandMediaDevicePath (
       if (GetNext) {
         break;
       } else {
-        GetNext = (BOOLEAN)(CompareMem (NextFullPath, FullPath, GetDevicePathSize (NextFullPath)) == 0);
-        FreePool (NextFullPath);
-        NextFullPath = NULL;
+        if (NextFullPath != NULL) {
+          GetNext = (BOOLEAN)(CompareMem (NextFullPath, FullPath, GetDevicePathSize (NextFullPath)) == 0);
+          FreePool (NextFullPath);
+          NextFullPath = NULL;
+        }
       }
     }
   }
 
+Exit:
   if (SimpleFileSystemHandles != NULL) {
     FreePool (SimpleFileSystemHandles);
   }
@@ -1256,8 +1310,7 @@ BmExpandNetworkFileSystem (
                   &Handles
                   );
   if (EFI_ERROR (Status)) {
-    Handles     = NULL;
-    HandleCount = 0;
+    return NULL;
   }
 
   Handle = NULL;
@@ -1581,7 +1634,7 @@ BmExpandLoadFiles (
     }
 
     for (Index = 0; Index < HandleCount; Index++) {
-      if (BmMatchHttpBootDevicePath (DevicePathFromHandle (Handles[Index]), FilePath)) {
+      if ((Handles != NULL) && BmMatchHttpBootDevicePath (DevicePathFromHandle (Handles[Index]), FilePath)) {
         //
         // Matches HTTP Boot Device Path described as
         //   ....../Mac(...)[/Vlan(...)][/Wi-Fi(...)]/IPv4(...)[/Dns(...)]/Uri(...)
@@ -2072,13 +2125,14 @@ EfiBootManagerBoot (
                    );
         ASSERT_EFI_ERROR (Status);
         );
-
       mBmLegacyBoot (BootOption);
     } else {
       BootOption->Status = EFI_UNSUPPORTED;
     }
 
     PERF_END_EX (gImageHandle, "BdsAttempt", NULL, 0, (UINT32)OptionNumber);
+    PERF_CROSSMODULE_END ("BDS");   // BEGIN is in MdeModulePkg\Universal\BdsDxe\BdsEntry.c
+    PERF_CROSSMODULE_BEGIN ("BDS"); // Keep logging BDS in case of reentry
     return;
   }
 
@@ -2109,6 +2163,8 @@ EfiBootManagerBoot (
   PERF_CODE (
     BmEndOfBdsPerfCode (NULL, NULL);
     );
+  PERF_CROSSMODULE_END ("BDS");     // BEGIN is in MdeModulePkg\Universal\BdsDxe\BdsEntry.c
+  PERF_CROSSMODULE_BEGIN ("BDS");   // Keep logging BDS in case of reentry
 
   REPORT_STATUS_CODE (EFI_PROGRESS_CODE, PcdGet32 (PcdProgressCodeOsLoaderStart));
 
@@ -2129,6 +2185,8 @@ EfiBootManagerBoot (
     // Report Status Code with the failure status to indicate that boot failure
     //
     BmReportLoadFailure (EFI_SW_DXE_BS_EC_BOOT_OPTION_FAILED, Status);
+  } else {
+    REPORT_STATUS_CODE (EFI_PROGRESS_CODE, (EFI_SOFTWARE_DXE_BS_DRIVER | EFI_SW_DXE_BS_PC_BOOT_OPTION_COMPLETE));
   }
 
   PERF_END_EX (gImageHandle, "BdsAttempt", NULL, 0, (UINT32)OptionNumber);
@@ -2304,12 +2362,20 @@ BmEnumerateBootOptions (
       }
 
       Description = BmGetBootDescription (Handles[Index]);
+      if (Description == NULL) {
+        continue;
+      }
+
       BootOptions = ReallocatePool (
                       sizeof (EFI_BOOT_MANAGER_LOAD_OPTION) * (*BootOptionCount),
                       sizeof (EFI_BOOT_MANAGER_LOAD_OPTION) * (*BootOptionCount + 1),
                       BootOptions
                       );
-      ASSERT (BootOptions != NULL);
+      if (BootOptions == NULL) {
+        ASSERT (BootOptions != NULL);
+        FreePool (Description);
+        goto Exit;
+      }
 
       Status = EfiBootManagerInitializeLoadOption (
                  &BootOptions[(*BootOptionCount)++],
@@ -2355,12 +2421,20 @@ BmEnumerateBootOptions (
     }
 
     Description = BmGetBootDescription (Handles[Index]);
+    if (Description == NULL) {
+      continue;
+    }
+
     BootOptions = ReallocatePool (
                     sizeof (EFI_BOOT_MANAGER_LOAD_OPTION) * (*BootOptionCount),
                     sizeof (EFI_BOOT_MANAGER_LOAD_OPTION) * (*BootOptionCount + 1),
                     BootOptions
                     );
-    ASSERT (BootOptions != NULL);
+    if (BootOptions == NULL) {
+      ASSERT (BootOptions != NULL);
+      FreePool (Description);
+      goto Exit;
+    }
 
     Status = EfiBootManagerInitializeLoadOption (
                &BootOptions[(*BootOptionCount)++],
@@ -2399,12 +2473,20 @@ BmEnumerateBootOptions (
     }
 
     Description = BmGetBootDescription (Handles[Index]);
+    if (Description == NULL) {
+      continue;
+    }
+
     BootOptions = ReallocatePool (
                     sizeof (EFI_BOOT_MANAGER_LOAD_OPTION) * (*BootOptionCount),
                     sizeof (EFI_BOOT_MANAGER_LOAD_OPTION) * (*BootOptionCount + 1),
                     BootOptions
                     );
-    ASSERT (BootOptions != NULL);
+    if (BootOptions == NULL) {
+      ASSERT (BootOptions != NULL);
+      FreePool (Description);
+      goto Exit;
+    }
 
     Status = EfiBootManagerInitializeLoadOption (
                &BootOptions[(*BootOptionCount)++],
@@ -2420,11 +2502,15 @@ BmEnumerateBootOptions (
     FreePool (Description);
   }
 
+Exit:
   if (HandleCount != 0) {
     FreePool (Handles);
   }
 
-  BmMakeBootOptionDescriptionUnique (BootOptions, *BootOptionCount);
+  if (BootOptions != NULL) {
+    BmMakeBootOptionDescriptionUnique (BootOptions, *BootOptionCount);
+  }
+
   return BootOptions;
 }
 
@@ -2491,6 +2577,9 @@ EfiBootManagerRefreshAllBootOption (
   }
 
   NvBootOptions = EfiBootManagerGetLoadOptions (&NvBootOptionCount, LoadOptionTypeBoot);
+  if (NvBootOptions == NULL) {
+    goto Exit;
+  }
 
   //
   // Remove invalid EFI boot options from NV
@@ -2527,8 +2616,14 @@ EfiBootManagerRefreshAllBootOption (
     }
   }
 
-  EfiBootManagerFreeLoadOptions (BootOptions, BootOptionCount);
-  EfiBootManagerFreeLoadOptions (NvBootOptions, NvBootOptionCount);
+Exit:
+  if (BootOptions != NULL) {
+    EfiBootManagerFreeLoadOptions (BootOptions, BootOptionCount);
+  }
+
+  if (NvBootOptions != NULL) {
+    EfiBootManagerFreeLoadOptions (NvBootOptions, NvBootOptionCount);
+  }
 }
 
 /**
@@ -2632,8 +2727,11 @@ BmRegisterBootManagerMenu (
     UINTN                           BootOptionCount;
 
     BootOptions = EfiBootManagerGetLoadOptions (&BootOptionCount, LoadOptionTypeBoot);
+    if (BootOptions != NULL) {
     ASSERT (EfiBootManagerFindLoadOption (BootOption, BootOptions, BootOptionCount) == -1);
     EfiBootManagerFreeLoadOptions (BootOptions, BootOptionCount);
+  }
+
     );
 
   return EfiBootManagerAddLoadOptionVariable (BootOption, (UINTN)-1);
@@ -2663,6 +2761,11 @@ EfiBootManagerGetBootManagerMenu (
   UINTN                         Index;
 
   BootOptions = EfiBootManagerGetLoadOptions (&BootOptionCount, LoadOptionTypeBoot);
+  if ((BootOptions == NULL) || (BootOptionCount == 0)) {
+    BootOptionCount = 0;
+    Index           = 0;
+    goto Exit;
+  }
 
   for (Index = 0; Index < BootOptionCount; Index++) {
     if (BmIsBootManagerMenuFilePath (BootOptions[Index].FilePath)) {
@@ -2686,6 +2789,7 @@ EfiBootManagerGetBootManagerMenu (
   //
   // Automatically create the Boot#### for Boot Manager Menu when not found.
   //
+Exit:
   if (Index == BootOptionCount) {
     return BmRegisterBootManagerMenu (BootOption);
   } else {
@@ -2760,6 +2864,9 @@ OnVariablePolicyNotification (
     if (Event != NULL) {
       gBS->CloseEvent (Event);
     }
+
+    mBmVariablePolicyEvent    = NULL;
+    mBmVariablePolicyNotified = TRUE;
   } else {
     DEBUG ((DEBUG_ERROR, "%a: - Unable to locate variable policy protocol - Status=%r\n", __func__, Status));
   }
@@ -2768,11 +2875,16 @@ OnVariablePolicyNotification (
 /**
   Constructor for UefiBootMangerLib.
 
+  Sets up a notification for the variable policy protocol and registers the
+  OnVariablePolicyNotification() callback to enforce variable policies when the
+  protocol becomes available. Save the event for later cleanup in the destructor.
+
   @param[in] ImageHandle  The handle of the loaded image.
   @param[in] SystemTable  System resources and configuration
 
   @retval EFI_SUCCESS   The constructor set the variable policy if implemented
   @retval others        The constructor did not succeed and one or more variable policy are not set
+
 **/
 EFI_STATUS
 EFIAPI
@@ -2781,15 +2893,56 @@ UefiBootManagerLibConstructor (
   IN EFI_SYSTEM_TABLE  *SystemTable
   )
 {
-  VOID  *Registration;
+  VOID       *Registration;
+  EFI_EVENT  Event;
 
-  EfiCreateProtocolNotifyEvent (
-    &gEdkiiVariablePolicyProtocolGuid,
-    TPL_CALLBACK,
-    OnVariablePolicyNotification,
-    NULL,
-    &Registration
-    );
+  mBmVariablePolicyNotified = FALSE;
+
+  Event = EfiCreateProtocolNotifyEvent (
+            &gEdkiiVariablePolicyProtocolGuid,
+            TPL_CALLBACK,
+            OnVariablePolicyNotification,
+            NULL,
+            &Registration
+            );
+
+  //
+  // EfiCreateProtocolNotifyEvent() signals the event once. If the variable policy
+  // protocol is already installed, OnVariablePolicyNotification() has run and closed
+  // the event already, so it must not be tracked for the destructor.
+  //
+  if (!mBmVariablePolicyNotified) {
+    mBmVariablePolicyEvent = Event;
+  }
+
+  return EFI_SUCCESS;
+}
+
+/**
+  Destructor for UefiBootManagerLib.
+
+  Closes the variable policy protocol notify event if it is still pending, so that
+  OnVariablePolicyNotification() cannot be called after this image has been unloaded
+  (for example when the module's entry point returns an error).
+
+  @param[in] ImageHandle  The handle of the loaded image.
+  @param[in] SystemTable  System resources and configuration
+
+  @retval EFI_SUCCESS   The destructor always returns EFI_SUCCESS.
+
+**/
+EFI_STATUS
+EFIAPI
+UefiBootManagerLibDestructor (
+  IN EFI_HANDLE        ImageHandle,
+  IN EFI_SYSTEM_TABLE  *SystemTable
+  )
+{
+  if (mBmVariablePolicyEvent != NULL) {
+    DEBUG ((DEBUG_INFO, "%a: Closing pending variable policy notify event\n", __func__));
+    gBS->CloseEvent (mBmVariablePolicyEvent);
+    mBmVariablePolicyEvent = NULL;
+  }
 
   return EFI_SUCCESS;
 }

@@ -9,8 +9,7 @@
 
 **/
 
-#ifndef AMD_SVSM_LIB_H_
-#define AMD_SVSM_LIB_H_
+#pragma once
 
 #include <Protocol/DebugSupport.h>
 #include <Register/Amd/Ghcb.h>
@@ -148,4 +147,9 @@ AmdSvsmQueryProtocol (
   OUT UINT32  *ProtocolMax
   );
 
-#endif
+BOOLEAN
+EFIAPI
+AmdSvsmUefiMmRequest (
+  IN  UINT64  BufferAddr,
+  IN  UINT64  BufferSize
+  );

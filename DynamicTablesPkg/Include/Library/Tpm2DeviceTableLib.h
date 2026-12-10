@@ -6,8 +6,7 @@
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 
-#ifndef TPM2_DEVICE_TABLE_LIB_H_
-#define TPM2_DEVICE_TABLE_LIB_H_
+#pragma once
 
 /** Build a SSDT table describing the TPM2 device.
 
@@ -28,10 +27,10 @@
 EFI_STATUS
 EFIAPI
 BuildTpm2DeviceTable (
-  IN  CONST CM_ARCH_COMMON_TPM2_DEVICE_INFO  *TpmDevInfo,
-  IN  CONST CHAR8                            *Name,
-  IN  CONST UINT64                           Uid,
-  OUT       EFI_ACPI_DESCRIPTION_HEADER      **Table
+  IN  CONST CM_ARCH_COMMON_TPM_DEVICE_INFO  *TpmDevInfo,
+  IN  CONST CHAR8                           *Name,
+  IN  CONST UINT64                          Uid,
+  OUT       EFI_ACPI_DESCRIPTION_HEADER     **Table
   );
 
 /** Free an Tpm2 device table previously created by
@@ -46,5 +45,3 @@ EFIAPI
 FreeTpm2DeviceTable (
   IN EFI_ACPI_DESCRIPTION_HEADER  *Table
   );
-
-#endif // TPM2_DEVICE_TABLE_LIB_H_

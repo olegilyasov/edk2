@@ -6,8 +6,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
 
-#ifndef _PEI_MAIN_H_
-#define _PEI_MAIN_H_
+#pragma once
 
 #include <PiPei.h>
 #include <Ppi/DxeIpl.h>
@@ -51,6 +50,8 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #include <Guid/AprioriFileName.h>
 #include <Guid/MigratedFvInfo.h>
 #include <Guid/DelayedDispatch.h>
+#include <Guid/MemoryTypeInformation.h>
+#include <MemoryBin.h>
 
 ///
 /// It is an FFS type extension used for PeiFindFileEx. It indicates current
@@ -335,6 +336,30 @@ struct _PEI_CORE_INSTANCE {
   // Table of delayed dispatch requests
   //
   DELAYED_DISPATCH_TABLE            *DelayedDispatchTable;
+
+  //
+  // Whether memory bins are initialized and being used in PEI
+  //
+  BOOLEAN                           MemoryTypeInformationInitialized;
+
+  //
+  // Memory type information for all memory types. The array index is the memory type.
+  // This is used for the memory bin feature, if enabled, to track bin sizes.
+  //
+  EFI_MEMORY_TYPE_INFORMATION       *MemoryTypeInformation;
+
+  //
+  // Memory type statistics for all memory types. The array index is the memory type.
+  // This is used for the memory bin feature, if enabled, to track bin locations.
+  //
+  EFI_MEMORY_TYPE_STATISTICS        *MemoryTypeStatistics;
+
+  //
+  // FALSE initially while PEI uses Temporary Memory. TRUE once reusable pages
+  // have been represented by a free memory HOB after PeiFreePages() or padding-
+  // region creation; remains TRUE after the HOB is consumed.
+  //
+  BOOLEAN                           TemporaryMemoryPagesFreed;
 };
 
 ///
@@ -2095,5 +2120,3 @@ PeiDelayedDispatchWaitOnEvent (
   IN  EFI_DELAYED_DISPATCH_PPI  *This,
   IN  EFI_GUID                  DelayedGroupId
   );
-
-#endif

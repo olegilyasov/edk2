@@ -1,11 +1,20 @@
 /** @file
 *  File managing the MMU for ARMv8 architecture
 *
-*  Copyright (c) 2011-2025, ARM Limited. All rights reserved.
+*  Copyright (c) 2011-2026, ARM Limited. All rights reserved.
 *  Copyright (c) 2016, Linaro Limited. All rights reserved.
 *  Copyright (c) 2017, Intel Corporation. All rights reserved.<BR>
 *
 *  SPDX-License-Identifier: BSD-2-Clause-Patent
+*
+*  @par Glossary:
+*    - Rsi or RSI   - Realm Service Interface
+*    - IPA          - Intermediate Physical Address
+*    - RIPAS        - Realm IPA state
+*
+*  @par Reference(s):
+*   - Realm Management Monitor (RMM) Specification, version 1.0-rel0
+*     (https://developer.arm.com/documentation/den0137/)
 *
 **/
 
@@ -94,21 +103,24 @@ ArmMemoryAttributeToPageAttribute (
 // T0SZ can be below MIN_T0SZ when LPA2 is in use, meaning the page table starts at level -1
 #define MIN_T0SZ        16
 #define BITS_PER_LEVEL  9
-#define MAX_VA_BITS     52
 
 STATIC
 VOID
 SetOutputAddress (
   IN  UINTN    *Entry,
   IN  UINTN    Address,
-  IN  BOOLEAN  Lpa2Enabled
+  IN  BOOLEAN  Lpa2Enabled,
+  IN  UINT64   CcaProtectionAttribute
   )
 {
+  /*
+   * Preserve the CCA protection attribute bit.
+   */
   if (Lpa2Enabled) {
-    *Entry &= ~(TT_ADDRESS_MASK_BLOCK_ENTRY_LPA2 | TT_UPPER_ADDRESS_MASK);
+    *Entry &= (~(TT_ADDRESS_MASK_BLOCK_ENTRY_LPA2 | TT_UPPER_ADDRESS_MASK) | CcaProtectionAttribute);
     *Entry |= ((UINTN)Address & TT_ADDRESS_MASK_BLOCK_ENTRY_LPA2) | (((UINTN)Address >> 50) << 8);
   } else {
-    *Entry &= ~TT_ADDRESS_MASK_BLOCK_ENTRY;
+    *Entry &= (~TT_ADDRESS_MASK_BLOCK_ENTRY | CcaProtectionAttribute);
     *Entry |= (Address & TT_ADDRESS_MASK_BLOCK_ENTRY);
   }
 }
@@ -117,13 +129,18 @@ STATIC
 UINT64
 GetOutputAddress (
   IN  UINT64   Entry,
-  IN  BOOLEAN  Lpa2Enabled
+  IN  BOOLEAN  Lpa2Enabled,
+  IN  UINT64   CcaProtectionAttribute
   )
 {
+  /*
+   * Preserve the CCA protection attribute bit.
+   */
   if (Lpa2Enabled) {
-    return (Entry & TT_ADDRESS_MASK_BLOCK_ENTRY_LPA2) | ((Entry & TT_UPPER_ADDRESS_MASK) << (50 - 8));
+    return (Entry & TT_ADDRESS_MASK_BLOCK_ENTRY_LPA2) | ((Entry & TT_UPPER_ADDRESS_MASK) << (50 - 8)) |
+           (Entry & CcaProtectionAttribute);
   } else {
-    return Entry & TT_ADDRESS_MASK_BLOCK_ENTRY;
+    return Entry & (TT_ADDRESS_MASK_BLOCK_ENTRY | CcaProtectionAttribute);
   }
 }
 
@@ -142,7 +159,12 @@ GetRootTableLevel (
   IN  UINTN  T0SZ
   )
 {
-  return (INTN)(T0SZ - MIN_T0SZ) / BITS_PER_LEVEL;
+  INTN  RootTableLevel;
+
+  RootTableLevel =  (T0SZ < MIN_T0SZ) ? -1 : (INTN)(T0SZ - MIN_T0SZ) / BITS_PER_LEVEL;
+  ASSERT (RootTableLevel >= 0 || ArmLpa2Enabled ());
+
+  return RootTableLevel;
 }
 
 STATIC
@@ -193,7 +215,8 @@ VOID
 FreePageTablesRecursive (
   IN  UINT64   *TranslationTable,
   IN  UINTN    Level,
-  IN  BOOLEAN  Lpa2Enabled
+  IN  BOOLEAN  Lpa2Enabled,
+  IN  UINT64   CcaProtectionAttribute
   )
 {
   UINTN  Index;
@@ -206,10 +229,12 @@ FreePageTablesRecursive (
         FreePageTablesRecursive (
           (VOID *)GetOutputAddress (
                     TranslationTable[Index],
-                    Lpa2Enabled
+                    Lpa2Enabled,
+                    CcaProtectionAttribute
                     ),
           Level + 1,
-          Lpa2Enabled
+          Lpa2Enabled,
+          CcaProtectionAttribute
           );
       }
     }
@@ -261,7 +286,8 @@ UpdateRegionMappingRecursive (
   IN  INTN     Level,
   IN  BOOLEAN  IsRootTable,
   IN  BOOLEAN  TableIsLive,
-  IN  BOOLEAN  Lpa2Enabled
+  IN  BOOLEAN  Lpa2Enabled,
+  IN  UINT64   CcaProtectionAttribute
   )
 {
   UINTN       BlockShift;
@@ -272,14 +298,18 @@ UpdateRegionMappingRecursive (
   VOID        *TranslationTable;
   EFI_STATUS  Status;
   BOOLEAN     NextTableIsLive;
+  VOID        *TablesToFree[2];
 
   ASSERT (((RegionStart | RegionEnd) & EFI_PAGE_MASK) == 0);
 
   BlockShift = (Level + 1) * BITS_PER_LEVEL + MIN_T0SZ;
   BlockMask  = MAX_UINT64 >> BlockShift;
 
+  TablesToFree[0] = NULL;
+  TablesToFree[1] = NULL;
+
   DEBUG ((
-    DEBUG_VERBOSE,
+    DEBUG_PAGING,
     "%a(%d): %llx - %llx set %lx clr %lx\n",
     __func__,
     Level,
@@ -306,7 +336,7 @@ UpdateRegionMappingRecursive (
     // the MMU in order to update page table entries safely, so prefer page
     // mappings in that particular case.
     //
-    if ((Level == 0) || (((RegionStart | BlockEnd) & BlockMask) != 0) ||
+    if ((Level <= 0) || (((RegionStart | BlockEnd) & BlockMask) != 0) ||
         ((Level < 3) && (((UINT64)PageTable & ~BlockMask) == RegionStart)) ||
         IsTableEntry (*Entry, Level))
     {
@@ -318,7 +348,8 @@ UpdateRegionMappingRecursive (
         // entry with the right attributes, don't bother splitting it up.
         //
         if (IsBlockEntry (*Entry, Level) &&
-            ((*Entry & TT_ATTRIBUTES_MASK & ~AttributeClearMask) == AttributeSetMask))
+            ((*Entry & (TT_ATTRIBUTES_MASK | CcaProtectionAttribute) &
+              ~AttributeClearMask) == AttributeSetMask))
         {
           continue;
         }
@@ -332,46 +363,68 @@ UpdateRegionMappingRecursive (
           return EFI_OUT_OF_RESOURCES;
         }
 
-        if (!ArmMmuEnabled ()) {
+        //
+        // Allocating a page may have split this block if a guard page
+        // was allocated in this block. Check if this is already split
+        // and if so skip the splitting logic
+        //
+        if (IsTableEntry (*Entry, Level)) {
           //
-          // Make sure we are not inadvertently hitting in the caches
-          // when populating the page tables.
+          // Don't free the page table here, we may end up recreating the
+          // large page. This mapping may extend across the block boundary,
+          // so its possible we could have two pages to free in the worst case.
           //
-          InvalidateDataCacheRange (TranslationTable, EFI_PAGE_SIZE);
-        }
-
-        ZeroMem (TranslationTable, EFI_PAGE_SIZE);
-
-        if (IsBlockEntry (*Entry, Level)) {
-          //
-          // We are splitting an existing block entry, so we have to populate
-          // the new table with the attributes of the block entry it replaces.
-          //
-          Status = UpdateRegionMappingRecursive (
-                     RegionStart & ~BlockMask,
-                     (RegionStart | BlockMask) + 1,
-                     *Entry & TT_ATTRIBUTES_MASK,
-                     0,
-                     TranslationTable,
-                     Level + 1,
-                     FALSE,
-                     FALSE,
-                     Lpa2Enabled
-                     );
-          if (EFI_ERROR (Status)) {
-            //
-            // The range we passed to UpdateRegionMappingRecursive () is block
-            // aligned, so it is guaranteed that no further pages were allocated
-            // by it, and so we only have to free the page we allocated here.
-            //
-            FreePages (TranslationTable, 1);
-            return Status;
+          if (TablesToFree[0] == NULL) {
+            TablesToFree[0] = TranslationTable;
+          } else {
+            TablesToFree[1] = TranslationTable;
           }
-        }
 
-        NextTableIsLive = FALSE;
+          TranslationTable = (VOID *)GetOutputAddress (*Entry, Lpa2Enabled, CcaProtectionAttribute);
+          NextTableIsLive  = TableIsLive;
+        } else {
+          if (!ArmMmuEnabled ()) {
+            //
+            // Make sure we are not inadvertently hitting in the caches
+            // when populating the page tables.
+            //
+            InvalidateDataCacheRange (TranslationTable, EFI_PAGE_SIZE);
+          }
+
+          ZeroMem (TranslationTable, EFI_PAGE_SIZE);
+
+          if (IsBlockEntry (*Entry, Level)) {
+            //
+            // We are splitting an existing block entry, so we have to populate
+            // the new table with the attributes of the block entry it replaces.
+            //
+            Status = UpdateRegionMappingRecursive (
+                       RegionStart & ~BlockMask,
+                       (RegionStart | BlockMask) + 1,
+                       *Entry & (TT_ATTRIBUTES_MASK | CcaProtectionAttribute),
+                       0,
+                       TranslationTable,
+                       Level + 1,
+                       FALSE,
+                       FALSE,
+                       Lpa2Enabled,
+                       CcaProtectionAttribute
+                       );
+            if (EFI_ERROR (Status)) {
+              //
+              // The range we passed to UpdateRegionMappingRecursive () is block
+              // aligned, so it is guaranteed that no further pages were allocated
+              // by it, and so we only have to free the page we allocated here.
+              //
+              FreePages (TranslationTable, 1);
+              return Status;
+            }
+          }
+
+          NextTableIsLive = FALSE;
+        }
       } else {
-        TranslationTable = (VOID *)GetOutputAddress (*Entry, Lpa2Enabled);
+        TranslationTable = (VOID *)GetOutputAddress (*Entry, Lpa2Enabled, CcaProtectionAttribute);
         NextTableIsLive  = TableIsLive;
       }
 
@@ -387,7 +440,8 @@ UpdateRegionMappingRecursive (
                  Level + 1,
                  FALSE,
                  NextTableIsLive,
-                 Lpa2Enabled
+                 Lpa2Enabled,
+                 CcaProtectionAttribute
                  );
       if (EFI_ERROR (Status)) {
         if (!IsTableEntry (*Entry, Level)) {
@@ -398,7 +452,7 @@ UpdateRegionMappingRecursive (
           // possible for existing table entries, since we cannot revert the
           // modifications we made to the subhierarchy it represents.)
           //
-          FreePageTablesRecursive (TranslationTable, Level + 1, Lpa2Enabled);
+          FreePageTablesRecursive (TranslationTable, Level + 1, Lpa2Enabled, CcaProtectionAttribute);
         }
 
         return Status;
@@ -406,7 +460,7 @@ UpdateRegionMappingRecursive (
 
       if (!IsTableEntry (*Entry, Level)) {
         EntryValue = TT_TYPE_TABLE_ENTRY;
-        SetOutputAddress (&EntryValue, (UINTN)TranslationTable, Lpa2Enabled);
+        SetOutputAddress (&EntryValue, (UINTN)TranslationTable, Lpa2Enabled, CcaProtectionAttribute);
 
         ReplaceTableEntry (
           Entry,
@@ -419,7 +473,7 @@ UpdateRegionMappingRecursive (
     } else {
       EntryValue = (*Entry & AttributeClearMask) | AttributeSetMask;
       // Below clears shareability bits when LPA2 is in use
-      SetOutputAddress (&EntryValue, RegionStart, Lpa2Enabled);
+      SetOutputAddress (&EntryValue, RegionStart, Lpa2Enabled, CcaProtectionAttribute);
       EntryValue |= (Level == 3) ? TT_TYPE_BLOCK_ENTRY_LEVEL3
                                  : TT_TYPE_BLOCK_ENTRY;
 
@@ -427,10 +481,44 @@ UpdateRegionMappingRecursive (
     }
   }
 
+  //
+  // We may have left up to two orphaned page table pages if we discovered a
+  // recursive call already split a block on either side of a misaligned region.
+  //
+  if (TablesToFree[0] != NULL) {
+    FreePages (TablesToFree[0], 1);
+    TablesToFree[0] = NULL;
+  }
+
+  if (TablesToFree[1] != NULL) {
+    FreePages (TablesToFree[1], 1);
+    TablesToFree[1] = NULL;
+  }
+
   return EFI_SUCCESS;
 }
 
-STATIC
+/**
+  Update the translation table mappings for a memory region.
+
+  @param[in]  RegionStart             Base address of the memory region.
+  @param[in]  RegionLength            Size of the memory region in bytes.
+  @param[in]  AttributeSetMask        Descriptor attributes to set.
+  @param[in]  AttributeClearMask      Mask of existing descriptor bits to
+                                      preserve.
+  @param[in]  RootTable               Root translation table to update.
+  @param[in]  TableIsLive             TRUE if updates are applied to active
+                                      translation tables using break-before-make
+                                      handling where required.
+  @param[in]  Lpa2Enabled             TRUE if FEAT_LPA2 descriptor format is in
+                                      use.
+  @param[in]  CcaProtectionAttribute  CCA protection attribute bits to preserve.
+
+  @retval EFI_SUCCESS            The region mapping was updated.
+  @retval EFI_INVALID_PARAMETER  RegionStart or RegionLength is not page
+                                 aligned.
+  @retval EFI_OUT_OF_RESOURCES   A page table allocation failed.
+**/
 EFI_STATUS
 UpdateRegionMapping (
   IN  UINT64   RegionStart,
@@ -439,7 +527,8 @@ UpdateRegionMapping (
   IN  UINT64   AttributeClearMask,
   IN  UINT64   *RootTable,
   IN  BOOLEAN  TableIsLive,
-  IN  BOOLEAN  Lpa2Enabled
+  IN  BOOLEAN  Lpa2Enabled,
+  IN  UINT64   CcaProtectionAttribute
   )
 {
   UINTN  T0SZ;
@@ -466,7 +555,8 @@ UpdateRegionMapping (
            GetRootTableLevel (T0SZ),
            TRUE,
            TableIsLive,
-           Lpa2Enabled
+           Lpa2Enabled,
+           CcaProtectionAttribute
            );
 }
 
@@ -478,14 +568,54 @@ FillTranslationTable (
   IN  BOOLEAN                       Lpa2Enabled
   )
 {
+  EFI_STATUS  Status;
+  UINT64      CcaProtectionAttribute;
+  UINT64      CcaProtectionAttributeMask;
+
+  //
+  // The CCA protection attribute corresponds to the (IPA_WIDTH - 1) bit of the
+  // Realm address space. The VA and PA for a region are expected to differ only
+  // in this bit. Derive the attribute by XORing the two addresses.
+  //
+  // NOTE: If more than one bit differs, the memory map is misconfigured.
+  //       In case of LPA2 if the CCA protection attribute bit falls in the top
+  //       bits, i.e. 50 & 51; we expect these to be shifted appropriately when
+  //       the memory map is setup.
+  //
+  CcaProtectionAttribute = MemoryRegion->VirtualBase ^ MemoryRegion->PhysicalBase;
+
+  //
+  // Ensure only one bit is set.
+  //
+  ASSERT (((CcaProtectionAttribute & (CcaProtectionAttribute - 1)) == 0));
+
+  //
+  // Get the CCA Protection Attribute mask.
+  //
+  Status = ArmCcaGetMemoryProtectionAttribute (&CcaProtectionAttributeMask);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  //
+  // The CCA protection attribute is either absent for protected IPA mappings,
+  // or equal to the expected Realm protection attribute mask for unprotected
+  // IPA mappings.
+  //
+  ASSERT (
+    (CcaProtectionAttribute == 0) ||
+    (CcaProtectionAttribute == CcaProtectionAttributeMask)
+    );
+
   return UpdateRegionMapping (
            MemoryRegion->VirtualBase,
            MemoryRegion->Length,
-           ArmMemoryAttributeToPageAttribute (MemoryRegion->Attributes) | TT_AF,
+           ArmMemoryAttributeToPageAttribute (MemoryRegion->Attributes) | TT_AF | CcaProtectionAttribute,
            0,
            RootTable,
            FALSE,
-           Lpa2Enabled
+           Lpa2Enabled,
+           CcaProtectionAttribute
            );
 }
 
@@ -577,20 +707,43 @@ ArmSetMemoryAttributes (
   IN UINT64                AttributeMask
   )
 {
-  UINT64  PageAttributes;
-  UINT64  PageAttributeMask;
+  EFI_STATUS  Status;
+  UINT64      PageAttributes;
+  UINT64      PageAttributeMask;
+  UINT64      CcaProtectionAttribute;
 
-  PageAttributes    = GcdAttributeToPageAttribute (Attributes);
-  PageAttributeMask = 0;
+  PageAttributes = GcdAttributeToPageAttribute (Attributes);
+
+  Status = ArmCcaGetMemoryProtectionAttribute (&CcaProtectionAttribute);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  //
+  // Full memory type updates replace the normal descriptor attributes, but must
+  // not change the Realm protected/unprotected state. UpdateRegionMapping()
+  // preserves bits that are set in PageAttributeMask by copying them from the
+  // existing descriptor, i.e. (*Entry & AttributeClearMask) | AttributeSetMask
+  // which is something equivalent to:
+  //   NewEntry = (OldEntry & PageAttributeMask) | PageAttributes;
+  // Therefore, clear the CCA protection bit from PageAttributes so that
+  // the new value cannot force it, then add the bit to PageAttributeMask so
+  // the old descriptor keeps supplying the protected/unprotected state.
+  //
+  PageAttributes   &= ~CcaProtectionAttribute;
+  PageAttributeMask = CcaProtectionAttribute;
 
   if ((Attributes & EFI_MEMORY_CACHETYPE_MASK) == 0) {
     //
     // No memory type was set in Attributes, so we are going to update the
     // permissions only.
     //
+    // Permission-only updates preserve everything except the permission bits
+    // being changed. This keeps the output address, memory type/shareability,
+    // and the CCA protection bit intact.
+    //
     PageAttributes   &= TT_AP_MASK | TT_UXN_MASK | TT_PXN_MASK | TT_AF;
-    PageAttributeMask = ~(TT_ADDRESS_MASK_BLOCK_ENTRY | TT_AP_MASK |
-                          TT_PXN_MASK | TT_XN_MASK | TT_AF);
+    PageAttributeMask = ~(TT_AP_MASK | TT_UXN_MASK | TT_PXN_MASK | TT_AF);
     if (AttributeMask != 0) {
       if (((AttributeMask & ~(UINT64)(EFI_MEMORY_RP|EFI_MEMORY_RO|EFI_MEMORY_XP)) != 0) ||
           ((Attributes & ~AttributeMask) != 0))
@@ -598,11 +751,19 @@ ArmSetMemoryAttributes (
         return EFI_INVALID_PARAMETER;
       }
 
-      // Add attributes omitted from AttributeMask to the set of attributes to preserve
+      //
+      // Add permission attributes omitted from AttributeMask to the preserve
+      // mask, so callers can update only the selected permissions.
+      //
       PageAttributeMask |= GcdAttributeToPageAttribute (~AttributeMask) &
                            (TT_AP_MASK | TT_UXN_MASK | TT_PXN_MASK | TT_AF);
     }
   } else {
+    //
+    // Full memory type update, this means update the
+    // cacheability/shareability/permission bits from PageAttributes,
+    // but preserve the CCA protection bit from the old descriptor.
+    //
     ASSERT (AttributeMask == 0);
     if (AttributeMask != 0) {
       return EFI_INVALID_PARAMETER;
@@ -616,7 +777,8 @@ ArmSetMemoryAttributes (
            PageAttributeMask,
            ArmGetTTBR0BaseAddress (),
            TRUE,
-           ArmGetTCR () & TCR_DS
+           ArmLpa2Enabled (),
+           CcaProtectionAttribute
            );
 }
 
@@ -653,8 +815,13 @@ ArmConfigureMmu (
   // into account the architectural limitations that result from UEFI's
   // use of 4 KB pages.
   //
-  MaxAddressBits = MIN (ArmGetPhysicalAddressBits (), MAX_VA_BITS);
-  MaxAddress     = LShiftU64 (1ULL, MaxAddressBits) - 1;
+  if (ArmHas52BitTgran4 ()) {
+    MaxAddressBits = MIN (ArmGetPhysicalAddressBits (), MAX_VA_BITS_LPA2);
+  } else {
+    MaxAddressBits = MIN (ArmGetPhysicalAddressBits (), MAX_VA_BITS_48);
+  }
+
+  MaxAddress = LShiftU64 (1ULL, MaxAddressBits) - 1;
 
   T0SZ                = 64 - MaxAddressBits;
   RootTableEntryCount = GetRootTableEntryCount (T0SZ);
@@ -680,7 +847,7 @@ ArmConfigureMmu (
     } else if (MaxAddress < SIZE_256TB) {
       TCR |= TCR_PS_256TB;
     } else if ((MaxAddress < SIZE_4PB) && ArmHas52BitTgran4 ()) {
-      TCR |= TCR_PS_4PB | TCR_DS;
+      TCR |= TCR_PS_4PB | TCR_DS_NVHE;
     } else {
       DEBUG ((
         DEBUG_ERROR,
@@ -764,7 +931,7 @@ ArmConfigureMmu (
   ZeroMem (TranslationTable, RootTableEntryCount * sizeof (UINT64));
 
   while (MemoryTable->Length != 0) {
-    Status = FillTranslationTable (TranslationTable, MemoryTable, TCR & TCR_DS);
+    Status = FillTranslationTable (TranslationTable, MemoryTable, ArmLpa2Enabled ());
     if (EFI_ERROR (Status)) {
       goto FreeTranslationTable;
     }
@@ -809,6 +976,27 @@ ArmConfigureMmu (
 FreeTranslationTable:
   FreePages (TranslationTable, 1);
   return Status;
+}
+
+/**
+  Check whether a 52-bit output address can be described
+  by the translation tables (FEAT_LPA2).
+  @retval  TRUE    52-bit output address is enabled (LPA2 enabled).
+  @retval  FALSE   52-bit output address is disabled (LPA2 disabled).
+
+**/
+BOOLEAN
+ArmLpa2Enabled (
+  VOID
+  )
+{
+  UINT64  TCR;
+
+  TCR = ArmGetTCR ();
+
+  return !TranslationRegimeIsDual () ?
+         ((TCR & TCR_DS_NVHE) != 0) :
+         ((TCR & TCR_DS) != 0);
 }
 
 RETURN_STATUS

@@ -11,8 +11,7 @@
 
 **/
 
-#ifndef SVSM_H_
-#define SVSM_H_
+#pragma once
 
 #include <Base.h>
 #include <Uefi.h>
@@ -103,6 +102,7 @@ typedef union {
 #define SVSM_PROTOCOL_CORE         0
 #define SVSM_PROTOCOL_ATTESTATION  1
 #define SVSM_PROTOCOL_VTPM         2
+#define SVSM_UEFI_MM_PROTOCOL      4
 /// @}
 
 /// SVSM Core Protocol calls
@@ -123,4 +123,7 @@ typedef union {
 #define SVSM_VTPM_CMD    1
 /// @}
 
-#endif
+/// SVSM UEFI MM Protocol calls
+/// @{
+#define SVSM_UEFI_MM_REQUEST  1
+/// @}

@@ -6,8 +6,7 @@
 *
 **/
 
-#ifndef AARCH64_MMU_H_
-#define AARCH64_MMU_H_
+#pragma once
 
 //
 // Memory Attribute Indirection register Definitions
@@ -81,6 +80,11 @@
 // Valid for FEAT_LPA2 (52-bit output address)
 #define TT_UPPER_ADDRESS_MASK  (0x3 << 8)
 
+// Upper IPA address bits for FEAT_LPA2 (52-bit output address)
+// Bits[9:8] of translation table descriptors hold output address[51:50].
+#define TT_UPPER_IPA_BITS              (BIT51 | BIT50)
+#define TT_UPPER_IPA_TO_OUTADDR_SHIFT  (50 - 8)
+
 #define TT_PXN_MASK  BIT53
 #define TT_UXN_MASK  BIT54                              // EL1&0
 #define TT_XN_MASK   BIT54                              // EL2 / EL3
@@ -129,7 +133,8 @@
 #define TTBR_ASID_MASK   (0xFF << TTBR_ASID_FIELD)
 #define TTBR_BADDR_MASK  (0xFFFFFFFFFFFF )                     // The width of this field depends on the values in TxSZ. Addr occupies bottom 48bits
 
-#define TCR_DS  (1UL << 59)
+#define TCR_DS       (1ULL << 59)
+#define TCR_DS_NVHE  (1ULL << 32)
 
 #define TCR_EL1_T0SZ_FIELD   (0)
 #define TCR_EL1_EPD0_FIELD   (7)
@@ -206,5 +211,3 @@
 #define INPUT_ADDRESS_SIZE_TO_TXSZ(a)  (64 - a)
 
 // Uses LPAE Page Table format
-
-#endif // AARCH64_MMU_H_

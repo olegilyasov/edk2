@@ -725,6 +725,7 @@ TcpInput (
   UINT16      Checksum;
   INT32       Usable;
   EFI_STATUS  Status;
+  IP_IO       *IpIoProbe;
 
   ASSERT ((Version == IP_VERSION_4) || (Version == IP_VERSION_6));
 
@@ -733,11 +734,13 @@ TcpInput (
   Parent = NULL;
   Tcb    = NULL;
 
-  Head = (TCP_HEAD *)NetbufGetByte (Nbuf, 0, NULL);
-  ASSERT (Head != NULL);
-
   if (Nbuf->TotalSize < sizeof (TCP_HEAD)) {
     DEBUG ((DEBUG_NET, "TcpInput: received a malformed packet\n"));
+    goto DISCARD;
+  }
+
+  Head = (TCP_HEAD *)NetbufGetByte (Nbuf, 0, NULL);
+  if (Head == NULL) {
     goto DISCARD;
   }
 
@@ -780,13 +783,22 @@ TcpInput (
           );
 
   if ((Tcb == NULL) || (Tcb->State == TCP_CLOSED)) {
-    DEBUG ((DEBUG_NET, "TcpInput: send reset because no TCB found\n"));
+    //
+    // No IpIo sender for Dst: cannot emit RST; discard to avoid failed sends.
+    //
+    IpIoProbe = NULL;
+    Tcb       = NULL;
+    if (IpIoFindSender (&IpIoProbe, Version, Dst) == NULL) {
+      goto DISCARD;
+    }
 
-    Tcb = NULL;
     goto SEND_RESET;
   }
 
   Seg = TcpFormatNetbuf (Tcb, Nbuf);
+  if (Seg == NULL) {
+    goto DISCARD;
+  }
 
   //
   // RFC1122 recommended reaction to illegal option
@@ -1589,7 +1601,10 @@ TcpIcmpInput (
   }
 
   Head = (TCP_HEAD *)NetbufGetByte (Nbuf, 0, NULL);
-  ASSERT (Head != NULL);
+  if (Head == NULL) {
+    ASSERT (Head != NULL);
+    goto CLEAN_EXIT;
+  }
 
   Tcb = TcpLocateTcb (
           Head->DstPort,
@@ -1618,7 +1633,7 @@ TcpIcmpInput (
                     &IcmpErrNotify
                     );
 
-  if (IcmpErrNotify) {
+  if (EFI_ERROR (IcmpErrStatus) && IcmpErrNotify) {
     SOCK_ERROR (Tcb->Sk, IcmpErrStatus);
   }
 

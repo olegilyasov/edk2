@@ -3,13 +3,12 @@
     Usb Bus Driver Binding and Bus IO Protocol.
 
 Copyright (c) 2004 - 2018, Intel Corporation. All rights reserved.<BR>
-Copyright (c) 2025, American Megatrends International, LLC. All rights reserved.<BR>
+Copyright (c) 2027, AMI. All rights reserved.<BR>
 SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
 
-#ifndef _EFI_USB_BUS_H_
-#define _EFI_USB_BUS_H_
+#pragma once
 
 #include <Uefi.h>
 
@@ -150,6 +149,16 @@ typedef struct _USB_ASSOCIATION  USB_ASSOCIATION;
 #define USB_BUS_FROM_THIS(a) \
           CR(a, USB_BUS, BusId, USB_BUS_SIGNATURE)
 
+#define USB_CONFIG_DESC_DEF_ALLOC_LEN  255
+
+typedef enum {
+  UsbEnumScriptEdk2    = 0,         // 0   :EDK2 flow
+  UsbEnumScriptRsrv    = 1,         // 1   :Reserved flow - EDK2
+  UsbEnumScriptLinux   = 2,         // 2   :Linux flow
+  UsbEnumScriptWin     = 3,         // 3   :Window flow
+  UsbEnumScriptUnknown = 0xFF,      // 0xff:Unknow flow
+} USB_ENUM_SCRIPT_TYPE;
+
 //
 // Used to locate USB_BUS
 // UsbBusProtocol is the private protocol.
@@ -198,6 +207,11 @@ struct _USB_DEVICE {
   UINT8                                 ParentPort; // Start at 0
   UINT8                                 Tier;
   BOOLEAN                               DisconnectFail;
+  BOOLEAN                               Connected;
+  BOOLEAN                               ResetInProgress;
+  BOOLEAN                               BindingInProgress;
+  UINT8                                 EnumScript;
+  BOOLEAN                               IsSSDev;
 };
 
 //
@@ -306,7 +320,7 @@ struct _USB_HUB_API {
   USB_HUB_RELEASE               Release;
 };
 
-#define USB_US_LAND_ID  0x0409
+#define USB_US_LANG_ID  0x0409
 
 #define DEVICE_PATH_LIST_ITEM_SIGNATURE  SIGNATURE_32('d','p','l','i')
 typedef struct _DEVICE_PATH_LIST_ITEM {
@@ -664,6 +678,10 @@ UsbIoGetStringDescriptor (
 /**
   Reset the device, then if that succeeds, reconfigure the
   device with its address and current active configuration.
+  Changed personalities disconnect and uninstall all old interfaces before
+  publishing replacements, without connecting drivers. Callers must coordinate
+  safe teardown, cancel outstanding transfers, and reacquire USB I/O afterward.
+  Replacement is rejected during bus-owned binding or above TPL_CALLBACK.
 
   @param  This                   The USB IO instance.
 
@@ -781,5 +799,3 @@ extern EFI_USB_INTERFACE_ASSOCIATION_PROTOCOL    mUsbIaProtocol;
 extern EFI_DRIVER_BINDING_PROTOCOL               mUsbBusDriverBinding;
 extern EFI_COMPONENT_NAME_PROTOCOL               mUsbBusComponentName;
 extern EFI_COMPONENT_NAME2_PROTOCOL              mUsbBusComponentName2;
-
-#endif

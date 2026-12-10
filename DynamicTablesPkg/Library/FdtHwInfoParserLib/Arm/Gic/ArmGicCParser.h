@@ -9,8 +9,7 @@
   - linux/Documentation/devicetree/bindings/interrupt-controller/arm,gic-v3.yaml
 **/
 
-#ifndef ARM_GICC_PARSER_H_
-#define ARM_GICC_PARSER_H_
+#pragma once
 
 /* According to BSA 1.0 s3.6 PPI assignments, PMU IRQ ID is 23.
 */
@@ -39,6 +38,8 @@
     UINT32  ProximityDomain;                  // {default = 0}
     UINT32  ClockDomain;                      // {default = 0}
     UINT32  AffinityFlags;                    // {default = 0}
+    UINT16  TrbeInterrupt;                    // {default = 0}
+    CM_OBJECT_TOKEN EtToken;                  // {default = CM_NULL_TOKEN}
   } CM_ARM_GICC_INFO;
 
   A parser parses a Device Tree to populate a specific CmObj type. None,
@@ -64,5 +65,3 @@ ArmGicCInfoParser (
   IN  CONST FDT_HW_INFO_PARSER_HANDLE  FdtParserHandle,
   IN        INT32                      FdtBranch
   );
-
-#endif // ARM_GICC_PARSER_H_

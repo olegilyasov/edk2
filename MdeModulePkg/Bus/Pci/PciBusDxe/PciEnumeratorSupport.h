@@ -6,8 +6,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
 
-#ifndef _EFI_PCI_ENUMERATOR_SUPPORT_H_
-#define _EFI_PCI_ENUMERATOR_SUPPORT_H_
+#pragma once
 
 /**
   This routine is used to check whether the pci device is present.
@@ -305,6 +304,21 @@ PciParseBar (
   );
 
 /**
+  Parse the Enhanced Allocation (EA) capability of a PCI function, if present,
+  and record the fixed BARs it describes in the PCI device instance.
+
+  This must be called after the BARs have been parsed with PciParseBar (), and
+  before resource allocation takes place.
+
+  @param PciIoDevice  Pci device instance.
+
+**/
+VOID
+PciParseEnhancedAllocation (
+  IN PCI_IO_DEVICE  *PciIoDevice
+  );
+
+/**
   Parse PCI IOV VF bar information and fill them into PCI device instance.
 
   @param PciIoDevice  Pci device instance.
@@ -478,5 +492,3 @@ VOID
 DumpPciBars (
   IN PCI_IO_DEVICE  *PciIoDevice
   );
-
-#endif

@@ -19,8 +19,6 @@
 #include "VirtualMemory.h"
 #include "SnpPageStateChange.h"
 
-STATIC BOOLEAN          mAddressEncMaskChecked = FALSE;
-STATIC UINT64           mAddressEncMask;
 STATIC PAGE_TABLE_POOL  *mPageTablePool = NULL;
 
 STATIC VOID  *mPscBuffer = NULL;
@@ -42,18 +40,10 @@ InternalGetMemEncryptionAddressMask (
   VOID
   )
 {
-  UINT64  EncryptionMask;
+  UINT64  EncryptionMask = MemEncryptSevGetEncryptionMask ();
+  UINT64  AddressEncMask = EncryptionMask & PAGING_1G_ADDRESS_MASK_64;
 
-  if (mAddressEncMaskChecked) {
-    return mAddressEncMask;
-  }
-
-  EncryptionMask = MemEncryptSevGetEncryptionMask ();
-
-  mAddressEncMask        = EncryptionMask & PAGING_1G_ADDRESS_MASK_64;
-  mAddressEncMaskChecked = TRUE;
-
-  return mAddressEncMask;
+  return AddressEncMask;
 }
 
 /**
@@ -163,7 +153,7 @@ AllocatePageTableMemory (
   mPageTablePool->FreePages -= Pages;
 
   DEBUG ((
-    DEBUG_VERBOSE,
+    DEBUG_PAGING,
     "%a:%a: Buffer=0x%Lx Pages=%ld\n",
     gEfiCallerBaseName,
     __func__,
@@ -572,7 +562,7 @@ InternalMemEncryptSevCreateIdentityMap1G (
   PageMapLevel4Entry = NULL;
 
   DEBUG ((
-    DEBUG_VERBOSE,
+    DEBUG_PAGING,
     "%a:%a: Cr3Base=0x%Lx Physical=0x%Lx Length=0x%Lx\n",
     gEfiCallerBaseName,
     __func__,
@@ -730,13 +720,8 @@ SetMemoryEncDec (
   UINTN                           OrigLength;
   RETURN_STATUS                   Status;
 
-  //
-  // Set PageMapLevel4Entry to suppress incorrect compiler/analyzer warnings.
-  //
-  PageMapLevel4Entry = NULL;
-
   DEBUG ((
-    DEBUG_VERBOSE,
+    DEBUG_PAGING,
     "%a:%a: Cr3Base=0x%Lx Physical=0x%Lx Length=0x%Lx Mode=%a CacheFlush=%u Mmio=%u\n",
     gEfiCallerBaseName,
     __func__,
@@ -809,14 +794,14 @@ SetMemoryEncDec (
   OrigLength          = Length;
   OrigPhysicalAddress = PhysicalAddress;
 
-  while (Length != 0) {
-    //
-    // If Cr3BaseAddress is not specified then read the current CR3
-    //
-    if (Cr3BaseAddress == 0) {
-      Cr3BaseAddress = AsmReadCr3 ();
-    }
+  //
+  // If Cr3BaseAddress is not specified then read the current CR3
+  //
+  if (Cr3BaseAddress == 0) {
+    Cr3BaseAddress = AsmReadCr3 ();
+  }
 
+  while (Length != 0) {
     PageMapLevel4Entry  = (VOID *)(Cr3BaseAddress & ~PgTableMask);
     PageMapLevel4Entry += PML4_OFFSET (PhysicalAddress);
     if (!PageMapLevel4Entry->Bits.Present) {
@@ -859,7 +844,7 @@ SetMemoryEncDec (
       if (((PhysicalAddress & (BIT30 - 1)) == 0) && (Length >= BIT30)) {
         SetOrClearCBit (&PageDirectory1GEntry->Uint64, Mode);
         DEBUG ((
-          DEBUG_VERBOSE,
+          DEBUG_PAGING,
           "%a:%a: updated 1GB entry for Physical=0x%Lx\n",
           gEfiCallerBaseName,
           __func__,
@@ -872,7 +857,7 @@ SetMemoryEncDec (
         // We must split the page
         //
         DEBUG ((
-          DEBUG_VERBOSE,
+          DEBUG_PAGING,
           "%a:%a: splitting 1GB page for Physical=0x%Lx\n",
           gEfiCallerBaseName,
           __func__,
@@ -927,7 +912,7 @@ SetMemoryEncDec (
           // We must split up this page into 4K pages
           //
           DEBUG ((
-            DEBUG_VERBOSE,
+            DEBUG_PAGING,
             "%a:%a: splitting 2MB page for Physical=0x%Lx\n",
             gEfiCallerBaseName,
             __func__,
@@ -974,7 +959,7 @@ SetMemoryEncDec (
   // read-only.
   //
   if (IsWpEnabled) {
-    EnablePageTableProtection ((UINTN)PageMapLevel4Entry, TRUE);
+    EnablePageTableProtection ((UINTN)(Cr3BaseAddress & ~PgTableMask), TRUE);
   }
 
   //

@@ -8,8 +8,7 @@
 
 **/
 
-#ifndef __USB_H__
-#define __USB_H__
+#pragma once
 
 //
 // Subset of Class and Subclass definitions from USB Specs
@@ -81,7 +80,7 @@
 #define USB_DEV_SYNCH_FRAME_REQ_TYPE  0x82
 
 //
-// USB standard descriptors and reqeust
+// USB standard descriptors and request
 //
 #pragma pack(1)
 
@@ -117,6 +116,24 @@ typedef struct {
   UINT8     StrSerialNumber;
   UINT8     NumConfigurations;
 } USB_DEVICE_DESCRIPTOR;
+
+///
+/// Binary Device Object Store (BOS)
+/// USB 3.0 spec, Section 9.6.2
+///
+typedef struct {
+  UINT8     Length;
+  UINT8     DescriptorType;
+  UINT16    TotalLength;
+  UINT8     NumDeviceCaps;
+} USB_BOS_DESCRIPTOR;
+
+typedef struct {
+  UINT8    Length;
+  UINT8    DescriptorType;
+  UINT8    DevCapabilityType;
+  UINT8    CapData[1];
+} USB_DEV_CAP_DESCRIPTOR;
 
 ///
 /// Standard Configuration Descriptor
@@ -178,6 +195,29 @@ typedef struct {
 } USB_ENDPOINT_DESCRIPTOR;
 
 ///
+/// SuperSpeed Endpoint Companion Descriptor
+/// USB 3.1 spec, Section 9.6.7
+///
+typedef struct {
+  UINT8     Length;
+  UINT8     DescriptorType;
+  UINT8     MaxBurst;
+  UINT8     Attributes;
+  UINT16    BytesPerInterval;
+} USB_SUPERSPEED_ENDPOINT_COMPANION_DESCRIPTOR;
+
+///
+/// SuperSpeed Isochronous Endpoint Companion Descriptor
+/// USB 3.1 spec, Section 9.6.8
+///
+typedef struct {
+  UINT8     Length;
+  UINT8     DescriptorType;
+  UINT16    Reserved;
+  UINT32    BytesPerInterval;
+} USB_SUPERSPEED_ISOCHRONOUS_ENDPOINT_COMPANION_DESCRIPTOR;
+
+///
 /// UNICODE String Descriptor
 /// USB 2.0 spec, Section 9.6.7
 ///
@@ -224,16 +264,27 @@ typedef enum {
   //
   // USB Descriptor types
   //
-  USB_DESC_TYPE_DEVICE                = 0x01,
-  USB_DESC_TYPE_CONFIG                = 0x02,
-  USB_DESC_TYPE_STRING                = 0x03,
-  USB_DESC_TYPE_INTERFACE             = 0x04,
-  USB_DESC_TYPE_ENDPOINT              = 0x05,
-  USB_DESC_TYPE_INTERFACE_ASSOCIATION = 0x0b,
-  USB_DESC_TYPE_HID                   = 0x21,
-  USB_DESC_TYPE_REPORT                = 0x22,
-  USB_DESC_TYPE_CS_INTERFACE          = 0x24,
-  USB_DESC_TYPE_CS_ENDPOINT           = 0x25,
+  USB_DESC_TYPE_DEVICE                                        = 0x01,
+  USB_DESC_TYPE_CONFIG                                        = 0x02,
+  USB_DESC_TYPE_STRING                                        = 0x03,
+  USB_DESC_TYPE_INTERFACE                                     = 0x04,
+  USB_DESC_TYPE_ENDPOINT                                      = 0x05,
+  USB_DESC_TYPE_INTERFACE_ASSOCIATION                         = 0x0b,
+  USB_DESC_TYPE_BOS                                           = 0x0f,
+  USB_DESC_TYPE_DEV_CAP                                       = 0x10,
+  USB_DESC_TYPE_HID                                           = 0x21,
+  USB_DESC_TYPE_REPORT                                        = 0x22,
+  USB_DESC_TYPE_CS_INTERFACE                                  = 0x24,
+  USB_DESC_TYPE_CS_ENDPOINT                                   = 0x25,
+  USB_DESC_TYPE_SUPERSPEED_ENDPOINT_COMPANION                 = 0x30,
+  USB_DESC_TYPE_SUPERSPEEDPLUS_ISOCHRONOUS_ENDPOINT_COMPANION = 0x31,
+
+  //
+  // Device Capability Type Codes
+  //
+  USB_DEV_CAP_WIRELESS_USB    = 0x01,
+  USB_DEV_CAP_USB20_EXTENSION = 0x02,
+  USB_DEV_CAP_SUPPERSPEED_USB = 0x03,
 
   //
   // Features to be cleared by CLEAR_FEATURE requests
@@ -393,5 +444,3 @@ typedef struct hid_descriptor {
 } EFI_USB_HID_DESCRIPTOR;
 
 #pragma pack()
-
-#endif

@@ -14,11 +14,12 @@
   MODULE_TYPE                    = DXE_DRIVER
   VERSION_STRING                 = 1.0
   ENTRY_POINT                    = DynamicTableManagerDxeInitialize
+  UNLOAD_IMAGE                   = DynamicTableManagerDxeUnInitialize
 
 #
 # The following information is for reference only and not required by the build tools.
 #
-#  VALID_ARCHITECTURES           = X64 AARCH64
+#  VALID_ARCHITECTURES           = X64 AARCH64 LOONGARCH64
 #
 
 [Sources]
@@ -28,6 +29,8 @@
   SmbiosTableDispatcher.h
   AcpiTableBuilder.c
   SmbiosTableBuilder.c
+  HiiFormsBuilder.c
+  HiiFormsBuilder.h
 
 [Sources.AARCH64]
   Arm/ArmDynamicTableManager.c
@@ -35,12 +38,20 @@
 [Sources.X64]
   X64/X64DynamicTableManager.c
 
+[Sources.RISCV64]
+  RiscV/RiscVDynamicTableManagerDxe.c
+
+[Sources.LOONGARCH64]
+  LoongArch64/LoongArch64DynamicTableManagerDxe.c
+
 [Packages]
   MdePkg/MdePkg.dec
   MdeModulePkg/MdeModulePkg.dec
   DynamicTablesPkg/DynamicTablesPkg.dec
 
 [LibraryClasses]
+  HiiLib
+  MemoryAllocationLib
   MetadataHandlerLib
   PrintLib
   TableHelperLib

@@ -9,7 +9,7 @@
 # (C) Copyright 2016 - 2021 Hewlett Packard Enterprise Development LP<BR>
 # Copyright (c) 2022, Loongson Technology Corporation Limited. All rights reserved.<BR>
 # Copyright (c) 2021 - 2022, Arm Limited. All rights reserved.<BR>
-# Copyright (C) 2023 Advanced Micro Devices, Inc. All rights reserved.<BR>
+# Copyright (C) 2023 - 2026 Advanced Micro Devices, Inc. All rights reserved.<BR>
 # Copyright (c) 2023, Ampere Computing LLC. All rights reserved.<BR>
 # Copyright (c) Microsoft Corporation.<BR>
 #
@@ -272,12 +272,12 @@
   #
   MmUnblockMemoryLib|Include/Library/MmUnblockMemoryLib.h
 
-  ##  @libraryclass  This library provides interfances to filter and trace port IO/MMIO/MSR access.
+  ##  @libraryclass  This library provides interfaces to filter and trace port IO/MMIO/MSR access.
   #
   #
   RegisterFilterLib|Include/Library/RegisterFilterLib.h
 
-  ##  @libraryclass  This library provides interfances to probe ConfidentialComputing guest type.
+  ##  @libraryclass  This library provides interfaces to probe ConfidentialComputing guest type.
   #
   #
   CcProbeLib|Include/Library/CcProbeLib.h
@@ -308,6 +308,10 @@
   ##  @libraryclass  Provides stack cookie checking functionality
   #
   StackCheckLib|Include/Library/StackCheckLib.h
+
+  ##  @libraryclass Provides the RAS agent client to retrieve error source informations.
+  #
+  DxeRasAgentClientLib|Include/Library/DxeRasAgentClient.h
 
 [LibraryClasses.IA32, LibraryClasses.X64, LibraryClasses.AARCH64]
   ##  @libraryclass  Provides services to generate random number.
@@ -352,6 +356,7 @@
 [LibraryClasses.RISCV64]
   ##  @libraryclass  Provides function to make ecalls to SBI
   BaseRiscVSbiLib|Include/Library/BaseRiscVSbiLib.h
+  DxeRiscvMpxyLib|Include/Library/DxeRiscvMpxy.h
 
 [LibraryClasses.AARCH64]
   ##  @libraryclass  Provides an interface to Arm registers.
@@ -374,7 +379,14 @@
   #
   ArmFfaMemMgmtLib|Include/Library/ArmFfaMemMgmtLib.h
 
+  ## @libraryclass  Provides an interface for an Arm Transfer List.
+  #
+  ArmTransferListLib|Include/Library/ArmTransferListLib.h
+
 [Guids]
+  ## Include/Guid/TransferListHob.h
+  gArmTransferListHobGuid = { 0xebe7bae8, 0xfe18, 0x43c5, { 0xbf, 0x3f, 0xf2, 0xb1, 0xaf, 0xb2, 0xdf, 0xb8 } }
+
   #
   # GUID defined in UEFI2.1/UEFI2.0/EFI1.1
   #
@@ -693,6 +705,7 @@
   gEfiAdapterInfoMediaStateGuid       = { 0xD7C74207, 0xA831, 0x4A26, {0xB1, 0xF5, 0xD1, 0x93, 0x06, 0x5C, 0xE8, 0xB6 }}
   gEfiAdapterInfoNetworkBootGuid      = { 0x1FBD2960, 0x4130, 0x41E5, {0x94, 0xAC, 0xD2, 0xCF, 0x03, 0x7F, 0xB3, 0x7C }}
   gEfiAdapterInfoSanMacAddressGuid    = { 0x114da5ef, 0x2cf1, 0x4e12, {0x9b, 0xbb, 0xc4, 0x70, 0xb5, 0x52, 0x5, 0xd9 }}
+  gEfiAdapterInfoCdatTypeGuid         = { 0x77af24d1, 0xb6f0, 0x42b9, {0x83, 0xf5, 0x8f, 0xe6, 0xe8, 0x3e, 0xb6, 0xf0 }}
 
   ## Include/Guid/CapsuleReport.h
   gEfiCapsuleReportGuid               = { 0x39b68c46, 0xf7fb, 0x441b, {0xb6, 0xec, 0x16, 0xb0, 0xf6, 0x98, 0x21, 0xf3 }}
@@ -956,6 +969,9 @@
   gEfiIa32X64ErrorTypeMsCheckGuid    = { 0x48AB7F57, 0xDC34, 0x4f6c, { 0xA7, 0xD3, 0xB0, 0xB5, 0xB0, 0xA7, 0x43, 0x14 }}
 
 [Ppis]
+  ## Arm Transfer List PPI GUID
+  gArmTransferListPpiGuid = { 0x6d2e9da1, 0x9414, 0x41c3, {0x86, 0xbe, 0xf9, 0x16, 0x9f, 0xb4, 0x76, 0x38} }
+
   ## Include/Ppi/MasterBootMode.h
   gEfiPeiMasterBootModePpiGuid = { 0x7408d748, 0xfc8c, 0x4ee6, {0x92, 0x88, 0xc4, 0xbe, 0xc0, 0x92, 0xa4, 0x10 } }
 
@@ -1152,6 +1168,9 @@
 
   ## Include/Protocol/CcMeasurement.h
   gEfiCcMeasurementProtocolGuid  = { 0x96751a3d, 0x72f4, 0x41a6, { 0xa7, 0x94, 0xed, 0x5d, 0x0e, 0x67, 0xae, 0x6b }}
+
+  ## Include/Protocol/DtFixup.h
+  gDtFixupProtocolGuid           = { 0x60ed6ba9, 0xdfef, 0x4799, { 0xac, 0x7b, 0x75, 0xe0, 0xf8, 0x33, 0x45, 0x6c }}
 
   #
   # Protocols defined in PI1.0.
@@ -1475,6 +1494,7 @@
 
   ## Include/Protocol/SpiNorFlash.h
   gEfiSpiNorFlashProtocolGuid            = { 0xb57ec3fe, 0xf833, 0x4ba6, { 0x85, 0x78, 0x2a, 0x7d, 0x6a, 0x87, 0x44, 0x4b }}
+  gEdkiiSpiNorFlashProtocolExGuid        = { 0x99def701, 0x7ff9, 0x46b5, { 0x84, 0x52, 0x56, 0x8e, 0xfe, 0x5b, 0xa9, 0x9b }}
 
   ## Include/Protocol/SpiSmmConfiguration.h
   gEfiSpiSmmConfigurationProtocolGuid    = { 0x995c6eca, 0x171b, 0x45fd, { 0xa3, 0xaa, 0xfd, 0x4c, 0x9c, 0x9d, 0xef, 0x59 }}
@@ -1484,6 +1504,7 @@
 
   ## Include/Protocol/SpiSmmNorFlash.h
   gEfiSpiSmmNorFlashProtocolGuid         = { 0xaab18f19, 0xfe14, 0x4666, { 0x86, 0x04, 0x87, 0xff, 0x6d, 0x66, 0x2c, 0x9a }}
+  gEdkiiSpiSmmNorFlashProtocolExGuid     = { 0x67435ded, 0xcaa9, 0x4ba5, { 0xb9, 0x3e, 0x9c, 0xe4, 0x28, 0xd4, 0x94, 0xa2 }}
 
   #
   # Protocols defined in PI 1.7.
@@ -1624,9 +1645,6 @@
 
   ## Include/Protocol/ScsiPassThruExt.h
   gEfiExtScsiPassThruProtocolGuid = { 0x143b7632, 0xb81b, 0x4cb7, {0xab, 0xd3, 0xb6, 0x25, 0xa5, 0xb9, 0xbf, 0xfe }}
-
-  ## Include/Protocol/ScsiPassThru.h
-  gEfiScsiPassThruProtocolGuid   = { 0xA59E8FCF, 0xBDA0, 0x43BB, { 0x90, 0xB1, 0xD3, 0x73, 0x2E, 0xCA, 0xA8, 0x77 }}
 
   ## Include/Protocol/IScsiInitiatorName.h
   gEfiIScsiInitiatorNameProtocolGuid = { 0x59324945, 0xEC44, 0x4C0D, { 0xB1, 0xCD, 0x9D, 0xB1, 0x39, 0xDF, 0x07, 0x0C }}

@@ -38,7 +38,9 @@
   DebugLib
   DxeServicesTableLib
   HobLib
+  MemoryAllocationLib
   UefiDriverEntryPoint
+  SafeIntLib
 
 [Protocols]
   gEfiDxeMmReadyToLockProtocolGuid              ## UNDEFINED # SmiHandlerRegister

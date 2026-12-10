@@ -95,7 +95,6 @@ BuildFdtForMemory (
   EFI_STATUS                   Status;
   EFI_PEI_HOB_POINTERS         Hob;
   EFI_HOB_RESOURCE_DESCRIPTOR  *ResourceHob;
-  VOID                         *HobStart;
   VOID                         *Fdt;
   INT32                        TempNode;
   CHAR8                        TempStr[32];
@@ -103,12 +102,11 @@ BuildFdtForMemory (
 
   Fdt = FdtBase;
 
-  HobStart = GetFirstHob (EFI_HOB_TYPE_RESOURCE_DESCRIPTOR);
   //
   // Scan resource descriptor hobs to set memory nodes
   //
-  for (Hob.Raw = HobStart; !END_OF_HOB_LIST (Hob); Hob.Raw = GET_NEXT_HOB (Hob)) {
-    if (GET_HOB_TYPE (Hob) == EFI_HOB_TYPE_RESOURCE_DESCRIPTOR) {
+  for (Hob.Raw = GetHobList (); !END_OF_HOB_LIST (Hob); Hob.Raw = GET_NEXT_HOB (Hob)) {
+    if (IS_RESOURCE_DESCRIPTOR_HOB (Hob)) {
       ResourceHob = Hob.ResourceDescriptor;
       // Memory
       if (ResourceHob->ResourceType == EFI_RESOURCE_SYSTEM_MEMORY) {
@@ -700,7 +698,7 @@ BuildFdtForPciRootBridge (
         if (!EFI_ERROR (Status)) {
           Status = mPciDevicePpi->PciIo.Pci.Read (
                                               &mPciDevicePpi->PciIo,
-                                              (EFI_PCI_IO_PROTOCOL_WIDTH)EfiPciWidthUint16,
+                                              EfiPciIoWidthUint16,
                                               PCI_VENDOR_ID_OFFSET,
                                               sizeof (PciData.Hdr.VendorId),
                                               &(PciData.Hdr.VendorId)
@@ -708,7 +706,7 @@ BuildFdtForPciRootBridge (
 
           Status = mPciDevicePpi->PciIo.Pci.Read (
                                               &mPciDevicePpi->PciIo,
-                                              (EFI_PCI_IO_PROTOCOL_WIDTH)EfiPciWidthUint16,
+                                              EfiPciIoWidthUint16,
                                               PCI_DEVICE_ID_OFFSET,
                                               sizeof (PciData.Hdr.DeviceId),
                                               &(PciData.Hdr.DeviceId)
@@ -716,7 +714,7 @@ BuildFdtForPciRootBridge (
 
           Status = mPciDevicePpi->PciIo.Pci.Read (
                                               &mPciDevicePpi->PciIo,
-                                              (EFI_PCI_IO_PROTOCOL_WIDTH)EfiPciWidthUint8,
+                                              EfiPciIoWidthUint8,
                                               PCI_REVISION_ID_OFFSET,
                                               sizeof (PciData.Hdr.RevisionID),
                                               &(PciData.Hdr.RevisionID)
@@ -724,7 +722,7 @@ BuildFdtForPciRootBridge (
 
           Status = mPciDevicePpi->PciIo.Pci.Read (
                                               &mPciDevicePpi->PciIo,
-                                              (EFI_PCI_IO_PROTOCOL_WIDTH)EfiPciWidthUint16,
+                                              EfiPciIoWidthUint16,
                                               PCI_SVID_OFFSET,
                                               sizeof (PciData.Device.SubsystemVendorID),
                                               &(PciData.Device.SubsystemVendorID)
@@ -732,7 +730,7 @@ BuildFdtForPciRootBridge (
 
           Status = mPciDevicePpi->PciIo.Pci.Read (
                                               &mPciDevicePpi->PciIo,
-                                              (EFI_PCI_IO_PROTOCOL_WIDTH)EfiPciWidthUint16,
+                                              EfiPciIoWidthUint16,
                                               PCI_SID_OFFSET,
                                               sizeof (PciData.Device.SubsystemID),
                                               &(PciData.Device.SubsystemID)

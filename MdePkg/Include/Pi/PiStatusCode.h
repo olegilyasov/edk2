@@ -11,8 +11,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
 
-#ifndef __PI_STATUS_CODE_H__
-#define __PI_STATUS_CODE_H__
+#pragma once
 
 //
 // Required for IA32, X64, IPF, and EBC defines for CPU exception types
@@ -807,6 +806,7 @@ typedef struct {
 #define EFI_SW_DXE_BS_PC_ATTEMPT_BOOT_ORDER_EVENT      (EFI_SUBCLASS_SPECIFIC | 0x00000007)
 #define EFI_SW_DXE_BS_PC_CONFIG_RESET                  (EFI_SUBCLASS_SPECIFIC | 0x00000008)
 #define EFI_SW_DXE_BS_PC_CSM_INIT                      (EFI_SUBCLASS_SPECIFIC | 0x00000009)
+#define EFI_SW_DXE_BS_PC_BOOT_OPTION_COMPLETE          (EFI_SUBCLASS_SPECIFIC | 0x0000000A)
 ///@}
 
 //
@@ -1216,5 +1216,3 @@ typedef struct {
 #define EFI_SW_EC_ARM_IRQ                    EXCEPT_ARM_IRQ
 #define EFI_SW_EC_ARM_FIQ                    EXCEPT_ARM_FIQ
 ///@}
-
-#endif

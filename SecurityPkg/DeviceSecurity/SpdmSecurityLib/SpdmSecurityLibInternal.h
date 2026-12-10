@@ -7,8 +7,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
 
-#ifndef SPDM_SECURITY_LIB_INTERNAL_H_
-#define SPDM_SECURITY_LIB_INTERNAL_H_
+#pragma once
 
 #include <Uefi.h>
 #include <hal/base.h>
@@ -142,7 +141,7 @@ CreateDeviceMeasurementContext (
   );
 
 /**
-  Extend Certicate and auth state to NV Index and measure trust anchor to PCR.
+  Extend Certificate and auth state to NV Index and measure trust anchor to PCR.
 
   @param[in]  SpdmDeviceContext          The SPDM context for the device.
   @param[in]  AuthState                  The auth state of this deice.
@@ -233,18 +232,3 @@ DoDeviceAuthentication (
   IN  BOOLEAN                      RootCertMatch,
   OUT EDKII_DEVICE_SECURITY_STATE  *SecurityState
   );
-
-/**
- * This function dump raw data.
- *
- * @param  data  raw data
- * @param  size  raw data size
- **/
-VOID
-EFIAPI
-InternalDumpData (
-  CONST UINT8  *Data,
-  UINTN        Size
-  );
-
-#endif

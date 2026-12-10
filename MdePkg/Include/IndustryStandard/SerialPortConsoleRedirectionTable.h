@@ -8,8 +8,7 @@
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 
-#ifndef _SERIAL_PORT_CONSOLE_REDIRECTION_TABLE_H_
-#define _SERIAL_PORT_CONSOLE_REDIRECTION_TABLE_H_
+#pragma once
 
 #include <IndustryStandard/Acpi.h>
 
@@ -160,6 +159,10 @@ typedef struct {
 /// ARMH GIC interrupt (Global System Interrupt)
 ///
 #define EFI_ACPI_SERIAL_PORT_CONSOLE_REDIRECTION_TABLE_INTERRUPT_TYPE_GIC  0x8
+///
+/// RISC-V PLIC/APLIC interrupt (Global System Interrupt)
+///
+#define EFI_ACPI_SERIAL_PORT_CONSOLE_REDIRECTION_TABLE_INTERRUPT_TYPE_RISCV  0x10
 
 //
 // Baud Rate
@@ -204,5 +207,3 @@ typedef struct {
 #define EFI_ACPI_SERIAL_PORT_CONSOLE_REDIRECTION_TABLE_TERMINAL_TYPE_VT100_PLUS  1
 #define EFI_ACPI_SERIAL_PORT_CONSOLE_REDIRECTION_TABLE_TERMINAL_TYPE_VT_UTF8     2
 #define EFI_ACPI_SERIAL_PORT_CONSOLE_REDIRECTION_TABLE_TERMINAL_TYPE_ANSI        3
-
-#endif

@@ -1,7 +1,7 @@
 ## @file
 # CI configuration for DynamicTablesPkg
 #
-# Copyright (c) 2020, Arm Limited. All rights reserved.<BR>
+# Copyright (c) 2020 - 2026, Arm Limited. All rights reserved.<BR>
 # Copyright (C) 2024 - 2025 Advanced Micro Devices, Inc. All rights reserved.<BR>
 # SPDX-License-Identifier: BSD-2-Clause-Patent
 ##
@@ -99,10 +99,13 @@
         "ExtendWords": [
            "ARMHB",                  # ARMHB000
            "ARMHC",                  # ARMHC600
+           "ARMHD",                  # ARMHD620
            "ARMLTD",
            "AMLDBG",
+           "ARMHE",                  # ARMHE001
            "EISAID",
            "cacheablity",
+           "cavium",
            "CCIDX",
            "CCSIDR",
            "cfmws",
@@ -110,10 +113,17 @@
            "deviceid",
            "EArch",
            "edynamic",
+           "eloongarch",
+           "eventq",
            "EOBJECT",
+           "gerror",
            "invoc",
            "ITARGETSR",
+           "iwbdevicetabletemplate",
            "GTBLOCK",
+           "KMICR",
+           "KMIDATA",
+           "KMISTAT",
            "lgreater",
            "lless",
            "MPIDR",
@@ -121,6 +131,8 @@
            "NUVIA",
            "PASID",
            "PERIPHBASE",
+           "PMIIDR",
+           "PMPIDR",
            "phandle",
            "pytool",
            "Rdword",
@@ -128,6 +140,8 @@
            "ROOTNODEBASE",
            "sapic",
            "ssdtcmn",
+           "ssdtcmntemplate",
+           "ssdtdmc",
            "ssdtserialporttemplate",
            "SMCCC",
            "SMMUV",
@@ -138,7 +152,19 @@
            "TNSID",
            "Vatos",
            "WBINVD",
-           "xapic"
+           "xapic",
+           "aplic",
+           "aplics",
+           "eriscv",
+           "gmode",
+           "imsic",
+           "imsics",
+           "plics",
+           "rintc",
+           "smcbios",
+           "jedec",
+           "jep",
+           "sslbi"
            ],           # words to extend to the dictionary for this package
         "IgnoreStandardPaths": [],   # Standard Plugin defined paths that
                                      # should be ignore
@@ -152,5 +178,11 @@
           # Reason: Debug format strings are dynamically set.
           "Parser[Index].Format": "%d"
       }
+    },
+
+    ## options defined .pytool/Plugin/MarkdownLintCheck
+    "MarkdownLintCheck": {
+        "AuditOnly": False,          # If True, log all errors and then mark as skipped
+        "IgnoreFiles": []            # package root relative file, folder, or glob pattern to ignore
     }
 }

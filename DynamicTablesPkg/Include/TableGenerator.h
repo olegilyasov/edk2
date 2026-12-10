@@ -1,6 +1,6 @@
 /** @file
 
-  Copyright (c) 2017 - 2019, ARM Limited. All rights reserved.
+  Copyright (c) 2017 - 2026, ARM Limited. All rights reserved.
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 
@@ -8,10 +8,10 @@
     - ACPI   - Advanced Configuration and Power Interface
     - SMBIOS - System Management BIOS
     - DT     - Device Tree
+    - HII    - Human Interface Infrastructure
 **/
 
-#ifndef TABLE_GENERATOR_H_
-#define TABLE_GENERATOR_H_
+#pragma once
 
 /** The TABLE_GENERATOR_ID type describes the Table Generator ID
 
@@ -38,7 +38,8 @@ _______________________________________________________________________________
        0 - ACPI Table
        1 - SMBIOS Table
        2 - DT (Device Tree) Table
-       3 - Reserved (INVALID)
+       3 - HII Forms
+       4 - Reserved (INVALID)
 
   Bit [27:16] - Reserved, Must Be Zero
 
@@ -46,16 +47,41 @@ _______________________________________________________________________________
 
     Standard ACPI Table IDs:
        0 - Reserved
-       1 - RAW
+       1 - RAW, DSDT, SSDT
        2 - FADT
-       3 - DSDT
-       4 - SSDT
-       5 - MADT
-       6 - GTDT
-       7 - DBG2
-       8 - SPCR
-       9 - MCFG
-      10 - PPTT
+       3 - MADT
+       4 - GTDT
+       5 - DBG2
+       6 - SPCR
+       7 - MCFG
+       8 - IORT
+       9 - PPTT
+      10 - SRAT
+      11 - SSDT Serial Port
+      12 - SSDT CMN
+      13 - SSDT Cpu
+      14 - SSDT Pcie
+      15 - SSDT Plic/Aplic
+      16 - PCCT
+      17 - TPM2
+      18 - WSMT
+      19 - HPET
+      20 - SSDT HPET
+      21 - SPMI
+      22 - FACS
+      23 - CEDT
+      24 - SLIT
+      25 - RHCT
+      26 - SSDT DMC
+      27 - HEST
+      28 - EINJ
+      29 - HMAT
+      30 - APMT
+      31 - MSCT
+      32 - BERT
+      33 - ERST
+      34 - SSDT BMU
+      35 - SSDT PL050
 
     Standard SMBIOS Table IDs:
        0 - Reserved
@@ -115,6 +141,7 @@ typedef enum TableGeneratorType {
   ETableGeneratorTypeAcpi = 0,  ///< ACPI Table Generator Type.
   ETableGeneratorTypeSmbios,    ///< SMBIOS Table Generator Type.
   ETableGeneratorTypeDt,        ///< Device Tree Table Generator Type.
+  ETableGeneratorTypeHii,       ///< HII Forms Generator Type.
   ETableGeneratorTypeReserved
 } ETABLE_GENERATOR_TYPE;
 
@@ -242,5 +269,3 @@ typedef enum TableGeneratorNameSpace {
   @return the Minor part of the revision.
 **/
 #define GET_MINOR_REVISION(Revision)  ((Revision) & MINOR_REVISION_MASK)
-
-#endif // TABLE_GENERATOR_H_

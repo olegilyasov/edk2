@@ -7,8 +7,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
 
-#ifndef __SECUREBOOT_CONFIG_IMPL_H__
-#define __SECUREBOOT_CONFIG_IMPL_H__
+#pragma once
 
 #include <Uefi.h>
 
@@ -159,11 +158,6 @@ typedef struct {
   UINT32    Offset;                 // Offset of certificate
   UINT32    SizeOfCert;             // size of certificate appended
 } EFI_IMAGE_SECURITY_DATA_DIRECTORY;
-
-typedef enum {
-  ImageType_IA32,
-  ImageType_X64
-} IMAGE_TYPE;
 
 ///
 /// HII specific Vendor Device Path definition.
@@ -608,5 +602,3 @@ EFIAPI
 UpdateDBTFromFile (
   IN EFI_DEVICE_PATH_PROTOCOL  *FilePath
   );
-
-#endif

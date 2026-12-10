@@ -153,16 +153,19 @@ without EFI stub.  If you are using kernels that old secure boot
 support is the least of your problems though ...
 
 The linux kernel is typically signed by the distro secure boot keys
-and is verified by the distro `shim.efi` binary.  qemu release 10.0
-(ETA ~ March 2025) will get support for passing the shim binary
+and is verified by the distro `shim.efi` binary.  qemu version 10.0
+(released in April 2025) got support for passing the shim binary
 (additionally to kernel + initrd) to the firmware, so the usual secure
 boot verification can work with direct kernel load too.
 
-For now the legacy loader is enabled by default.  Once the new qemu
-release is available in most linux distros the defaut will be flipped
-to disabled.
+In edk2-stable202502 and newer the EnableLegacyLoader config option is
+available and enabled by default.
 
-Usage (qemu 10.0+):
+In edk2-stable202602 and newer the EnableLegacyLoader config option is
+disabled by default.
+
+Here is the qemu command line for direct kernel boot with secure boot
+verification:
 
 ```
 qemu-system-x86_64 \
@@ -234,6 +237,31 @@ present, 4-level paging otherwise.
 Usage:
 ```
 qemu-system-x86_64 -fw_cfg name=opt/org.tianocore/PagingLevel,string=5
+```
+
+
+## Debug: opt/org.tianocore/DebugLevel
+
+Override the serial debug log level at boot time without rebuilding
+the firmware.  When set, serial port output uses this level; the
+memory debug log continues to use the compiled-in level.  Currently
+only supported on ArmVirtQemu.
+
+Accepted values:
+
+- ``silent`` — only error messages (DEBUG_ERROR)
+- ``verbose`` — use the compiled-in PcdDebugPrintErrorLevel
+- A hex bitmask (e.g. ``0x80000040``)
+
+When the fw_cfg entry is absent, the value of
+``PcdSerialDebugPrintErrorLevel`` is used (default: ``verbose``).
+
+Usage:
+
+```
+qemu-system-aarch64 -fw_cfg name=opt/org.tianocore/DebugLevel,string=silent
+qemu-system-aarch64 -fw_cfg name=opt/org.tianocore/DebugLevel,string=verbose
+qemu-system-aarch64 -fw_cfg name=opt/org.tianocore/DebugLevel,string=0x80000000
 ```
 
 

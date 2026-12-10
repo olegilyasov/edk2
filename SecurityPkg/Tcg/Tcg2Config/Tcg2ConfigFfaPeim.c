@@ -20,6 +20,7 @@
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/DebugLib.h>
+#include <Library/MemoryAllocationLib.h>
 #include <Library/PeiServicesLib.h>
 #include <Library/ArmFfaLib.h>
 
@@ -69,7 +70,7 @@ Tpm2FfaCheckInterfaceVersion (
   Status = ArmFfaLibMsgSendDirectReq2 (TpmPartId, &gTpm2ServiceFfaGuid, &TpmArgs);
   while (Status == EFI_INTERRUPT_PENDING) {
     // We are assuming vCPU0 of the TPM SP since it is UP.
-    Status = ArmFfaLibRun (TpmPartId, 0x00, &TpmArgs);
+    Status = ArmFfaLibRun (GET_SOURCE_PARTITION_ID (TpmArgs.Header.x1), 0x00, &TpmArgs);
   }
 
   if (EFI_ERROR (Status) || (TpmArgs.Arg0 != TPM2_FFA_SUCCESS_OK_RESULTS_RETURNED)) {
@@ -115,14 +116,9 @@ Tcg2ConfigFfaPeimEntryPoint (
 {
   EFI_STATUS                    Status;
   UINTN                         Size;
-  UINT16                        PartId;
   UINT16                        TpmPartId;
   EFI_FFA_PART_INFO_DESC        *TpmPartInfo;
-  VOID                          *TxBuffer;
-  UINT64                        TxBufferSize;
-  VOID                          *RxBuffer;
-  UINT64                        RxBufferSize;
-  UINT32                        Count;
+  UINT32                        TpmPartInfoSize;
   CONST EFI_PEI_PPI_DESCRIPTOR  *PpiList;
   GUID                          *TpmInstanceGuid;
 
@@ -130,45 +126,15 @@ Tcg2ConfigFfaPeimEntryPoint (
 
   TpmInstanceGuid = &gEfiTpmDeviceInstanceNoneGuid;
   PpiList         = &mTpmInitializationDonePpiList;
+  TpmPartInfo     = NULL;
 
-  Status = ArmFfaLibPartitionIdGet (&PartId);
-  if (EFI_ERROR (Status)) {
-    DEBUG ((DEBUG_ERROR, "Failed to get partition-id. Status: %r\n", Status));
-    goto Cleanup;
-  }
-
-  Status = ArmFfaLibGetRxTxBuffers (
-             &TxBuffer,
-             &TxBufferSize,
-             &RxBuffer,
-             &RxBufferSize
-             );
-  if (EFI_ERROR (Status)) {
-    DEBUG ((DEBUG_ERROR, "Failed to get Rx/Tx Buffer. Status: %r\n", Status));
-    goto Cleanup;
-  }
-
-  Status = ArmFfaLibPartitionInfoGet (
-             &gTpm2ServiceFfaGuid,
-             FFA_PART_INFO_FLAG_TYPE_DESC,
-             &Count,
-             (UINT32 *)&Size
-             );
+  Status = ArmFfaLibGetAllocatedPartitionInfo (&gTpm2ServiceFfaGuid, (VOID **)&TpmPartInfo, &TpmPartInfoSize);
   if (EFI_ERROR (Status)) {
     DEBUG ((DEBUG_ERROR, "Failed to get Tpm2 partition info. Status: %r\n", Status));
     goto Cleanup;
   }
 
-  if ((Count != 1) || (Size < sizeof (EFI_FFA_PART_INFO_DESC))) {
-    Status = EFI_INVALID_PARAMETER;
-    DEBUG ((DEBUG_ERROR, "Invalid partition Info(%g). Count: %d, Size: %d\n", &gTpm2ServiceFfaGuid, Count, Size));
-    ArmFfaLibRxRelease (PartId);
-    goto Cleanup;
-  }
-
-  TpmPartInfo = (EFI_FFA_PART_INFO_DESC *)RxBuffer;
-  TpmPartId   = TpmPartInfo->PartitionId;
-  ArmFfaLibRxRelease (PartId);
+  TpmPartId = TpmPartInfo->PartitionId;
 
   Status = Tpm2FfaCheckInterfaceVersion (TpmPartId);
   if (EFI_ERROR (Status)) {
@@ -184,6 +150,10 @@ Tcg2ConfigFfaPeimEntryPoint (
   PpiList         = &mTpmSelectedPpi;
 
 Cleanup:
+  if (TpmPartInfo != NULL) {
+    FreePool (TpmPartInfo);
+  }
+
   Size   = sizeof (GUID);
   Status = PcdSetPtrS (
              PcdTpmInstanceGuid,

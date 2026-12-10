@@ -1434,7 +1434,7 @@ EhcGetUsbDebugPortInfo (
   Status = PciIo->Pci.Read (
                         PciIo,
                         EfiPciIoWidthUint8,
-                        PCI_CAPBILITY_POINTER_OFFSET,
+                        PCI_CAPABILITY_POINTER_OFFSET,
                         1,
                         &CapabilityPtr
                         );
@@ -1612,6 +1612,15 @@ EhcExitBootService (
   USB2_HC_DEV  *Ehc;
 
   Ehc = (USB2_HC_DEV *)Context;
+
+  //
+  // If the controller is still running, turn off the periodic and
+  // asynchronous schedules before halting it. Some controllers may
+  // never halt if USBCMD.RS is cleared while both schedules are enabled.
+  //
+  if (!EhcIsHalt (Ehc)) {
+    EhcQuiesceHC (Ehc, EHC_GENERIC_TIMEOUT);
+  }
 
   //
   // Reset the Host Controller

@@ -3,6 +3,7 @@
 #
 # Copyright (c) 2022, NVIDIA CORPORATION. All rights reserved.
 # Copyright (c) 2016 - 2024, Arm Limited. All rights reserved.<BR>
+# Copyright (C) 2025 - 2026 Advanced Micro Devices, Inc. All rights reserved.
 #
 #  SPDX-License-Identifier: BSD-2-Clause-Patent
 #
@@ -31,13 +32,16 @@
   Parsers/Aest/AestParser.c
   Parsers/Agdi/AgdiParser.c
   Parsers/Apmt/ApmtParser.c
+  Parsers/Bert/BertParser.c
   Parsers/Bgrt/BgrtParser.c
+  Parsers/Ccel/CcelParser.c
   Parsers/Dbg2/Dbg2Parser.c
   Parsers/Dsdt/DsdtParser.c
   Parsers/Einj/EinjParser.c
   Parsers/Erst/ErstParser.c
   Parsers/Facs/FacsParser.c
   Parsers/Fadt/FadtParser.c
+  Parsers/Fpdt/FpdtParser.c
   Parsers/Gtdt/GtdtParser.c
   Parsers/Hest/HestParser.c
   Parsers/Hmat/HmatParser.c
@@ -53,6 +57,7 @@
   Parsers/Pptt/PpttParser.h
   Parsers/Ras2/Ras2Parser.c
   Parsers/Rasf/RasfParser.c
+  Parsers/Rimt/RimtParser.c
   Parsers/Rsdp/RsdpParser.c
   Parsers/Slit/SlitParser.c
   Parsers/Spcr/SpcrParser.c

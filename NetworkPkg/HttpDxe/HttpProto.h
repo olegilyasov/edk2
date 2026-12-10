@@ -9,8 +9,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
 
-#ifndef __EFI_HTTP_PROTO_H__
-#define __EFI_HTTP_PROTO_H__
+#pragma once
 
 #define DEF_BUF_LEN  2048
 
@@ -40,7 +39,6 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #define HTTP_TOS_DEAULT           8
 #define HTTP_TTL_DEAULT           255
 #define HTTP_MAX_SYN_BACK_LOG     5
-#define HTTP_CONNECTION_TIMEOUT   60
 #define HTTP_DATA_RETRIES         12
 #define HTTP_FIN_TIMEOUT          2
 #define HTTP_KEEP_ALIVE_PROBES    6
@@ -634,5 +632,3 @@ HttpNotify (
   IN  EDKII_HTTP_CALLBACK_EVENT  Event,
   IN  EFI_STATUS                 EventStatus
   );
-
-#endif

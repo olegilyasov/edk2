@@ -6,8 +6,7 @@
 
 **/
 
-#ifndef PLATFORM_INIT_LIB_H_
-#define PLATFORM_INIT_LIB_H_
+#pragma once
 
 #include <PiPei.h>
 #include <IndustryStandard/E820.h>
@@ -71,6 +70,8 @@ typedef struct {
   BOOLEAN                  QemuFwCfgChecked;
 
   QEMU_FW_CFG_WORK_AREA    QemuFwCfgWorkArea;
+
+  BOOLEAN                  IgvmScanned;
 } EFI_HOB_PLATFORM_INFO;
 #pragma pack()
 
@@ -321,4 +322,8 @@ PlatformIgvmVpCount (
   VOID
   );
 
-#endif // PLATFORM_INIT_LIB_H_
+VOID
+EFIAPI
+PlatformIgvmParamReserve (
+  VOID
+  );

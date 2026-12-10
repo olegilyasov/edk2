@@ -63,16 +63,20 @@
             "8002", "aligned (",
             "4002", "_ReturnAddress",
             "8005", "__security_cookie",
-            "8006", "__stack_chk_fail"
+            "8006", "__stack_chk_fail",
+            "8002", "size_t"
         ],
         ## Both file path and directory path are accepted.
         "IgnoreFiles": [
+            "Include/Guid/Cper.h",
             "Include/IndustryStandard/Acpi64.h",
             "Include/IndustryStandard/Acpi65.h",
+            "Include/IndustryStandard/Acpi67.h",
             "Include/IndustryStandard/Tpm12.h",
             "Include/IndustryStandard/Tpm20.h",
             "Include/IndustryStandard/IoRemappingTable.h",
             "Include/IndustryStandard/UefiTcgPlatform.h",
+            "Include/Library/FdtLib.h",
             "Include/Library/PcdLib.h",
             "Include/Library/SafeIntLib.h",
             "Include/Protocol/DebugSupport.h",
@@ -83,7 +87,10 @@
             "Test/UnitTest/Library/DevicePathLib/TestDevicePathLib.c",
             "Test/UnitTest/Library/DevicePathLib/TestDevicePathLib.h",
             "Test/UnitTest/Library/DevicePathLib/TestDevicePathStringConversions.c",
-            "Include/Register/LoongArch64/Cpucfg.h"
+            "Include/Register/LoongArch64/Cpucfg.h",
+            "Library/ArmTransferListLib/libtl",
+            "Library/ArmTransferListLib/Include",
+            "Library/ArmTransferListLib/TransferListLibSupport.h"
         ]
     },
     ## options defined ci/Plugin/CompilerPlugin
@@ -110,14 +117,11 @@
         "AcceptableDependencies-HOST_APPLICATION":[
             "UnitTestFrameworkPkg/UnitTestFrameworkPkg.dec"
         ],
-        # For UEFI shell based apps
-        "AcceptableDependencies-UEFI_APPLICATION":[],
         "IgnoreInf": []
     },
 
     ## options defined ci/Plugin/DscCompleteCheck
     "DscCompleteCheck": {
-        "IgnoreInf": [""],
         "DscPath": "MdePkg.dsc"
     },
 
@@ -176,9 +180,67 @@
 
     ## options defined ci/Plugin/SpellCheck
     "SpellCheck": {
-        "AuditOnly": True,           # Fails test but run in AuditOnly mode to collect log
-        "IgnoreFiles": [],           # use gitignore syntax to ignore errors in matching files
-        "ExtendWords": [],           # words to extend to the dictionary for this package
+        "AuditOnly": False,           # Fails test but run in AuditOnly mode to collect log
+        "IgnoreFiles": [
+            "Library/ArmTransferListLib/libtl/**", # submodule outside of our control
+            "Library/BaseFdtLib/libfdt/**",    # submodule outside of our control
+            "Library/JedecJep106Lib/**",        # JEDEC vendor name data
+            "Library/MipiSysTLib/mipisyst/**",  # submodule outside of our control
+            "Library/MipiSysTLib/mipi_syst.h"   # generated from mipisyst submodule
+            ],                       # use gitignore syntax to ignore errors in matching files
+        "ExtendWords": [             # words to extend to the dictionary for this package
+            # Deprecated backward-compatible aliases for old misspelled
+            # identifiers that will be removed.
+            "ahthentication",   # Nvme.h
+            "algortihm",        # Hash.h
+            "amcas",            # Cpucfg.h
+            "cachable",         # Tpm2Acpi.h
+            "capablities",      # PciExpress*.h
+            "capablity",        # Acpi10.h
+            "capbility",        # Pci22.h
+            "commaond",         # Cper.h
+            "commond",          # ScsiIo.h
+            "comsuned",         # Acpi*.h
+            "cound",            # PciExpress*.h
+            "desciptor",        # Runtime.h
+            "egres",            # PciExpress21.h
+            "evlog",            # ArmTransferList.h
+            "extenion",         # HiiImageDecoder.h
+            "extented",         # Cxl30.h
+            "frecipe",          # Cpucfg.h
+            "frsqrte",          # Cpucfg.h
+            "identifer",        # Acpi*.h, Cxl*.h
+            "implemenation",    # Udf.h
+            "initialzation",    # Cxl20.h
+            "interal",          # Tpm12.h
+            "lamcas",           # Cpucfg.h
+            "llacq",            # Cpucfg.h
+            "libtl",            # ArmTransferListLib
+            "magik",            # Dhcp4.h, PxeBaseCode.h
+            "managment",        # SmBios.h
+            "mutil",            # SmBios.h
+            "optoins",          # Mtftp4.h
+            "perormance",       # DriverConfiguration2.h
+            "priviledge",       # IpmiNetFnApp.h
+            "privelege",        # IpmiNetFnApp.h
+            "progreessive",     # HiiImageDecoder.h
+            "reponse",          # TcgStorageOpal.h
+            "researved",        # TcgStorageOpal.h
+            "reservd",          # ArmFfaMemMgmt.h, IpmiNetFnTransport.h
+            "revison",          # Atapi.h
+            "screl",            # Cpucfg.h
+            "sence",            # Atapi.h
+            "sigle",            # SmBios.h
+            "tlbrprmd",         # Csr.h
+            "toleremce",        # IpmiNetFnStorage.h
+            "unownered",        # TcgPhysicalPresence.h
+            "vfrecipe",         # Cpucfg.h
+            "vfrsqrte",         # Cpucfg.h
+            "voilation",        # PciExpress*.h
+            "sslbi",            # Acpi*.h
+            "xvfrecipe",        # Cpucfg.h
+            "xvfrsqrte"         # Cpucfg.h
+        ],
         "IgnoreStandardPaths": [],   # Standard Plugin defined paths that should be ignore
         "AdditionalIncludePaths": [] # Additional paths to spell check (wildcards supported)
     },
@@ -193,7 +255,19 @@
             "Library/BaseFdtLib/stdint.h",
             "Library/BaseFdtLib/stdlib.h",
             "Library/BaseFdtLib/string.h",
-            "mipi_syst.h"
+            "mipi_syst.h",
+            "Library/ArmTransferListLib/libtl",
+            "Library/ArmTransferListLib/Include",
+            "Library/ArmTransferListLib/TransferListLibSupport.h"
         ]
+    },
+
+    ## options defined .pytool/Plugin/MarkdownLintCheck
+    "MarkdownLintCheck": {
+        "AuditOnly": True,          # If True, log all errors and then mark as skipped
+        "IgnoreFiles": [
+            "Library/ArmTransferListLib/libtl", # submodule outside of control
+            "Library/MipiSysTLib/mipisyst"      # submodule outside of control
+        ]            # package root relative file, folder, or glob pattern to ignore
     }
 }

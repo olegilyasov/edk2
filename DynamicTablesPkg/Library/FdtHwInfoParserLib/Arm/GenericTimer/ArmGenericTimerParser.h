@@ -8,8 +8,7 @@
   - linux/Documentation/devicetree/bindings/timer/arm,arch_timer.yaml
 **/
 
-#ifndef ARM_GENERIC_TIMER_PARSER_H_
-#define ARM_GENERIC_TIMER_PARSER_H_
+#pragma once
 
 /** An enum listing the FDT interrupt items.
 */
@@ -18,6 +17,7 @@ typedef enum FdtTimerInterruptItems {
   FdtNonSecureTimerIrq,   ///< Non-secure timer IRQ
   FdtVirtualTimerIrq,     ///< Virtual timer IRQ
   FdtHypervisorTimerIrq,  ///< Hypervisor timer IRQ
+  FdtHypervisorVTimerIrq, ///< Hypervisor virtual timer IRQ
   FdtMaxTimerItem         ///< Max timer item
 } FDT_TIMER_INTERRUPT_ITEMS;
 
@@ -62,5 +62,3 @@ ArmGenericTimerInfoParser (
   IN  CONST FDT_HW_INFO_PARSER_HANDLE  FdtParserHandle,
   IN        INT32                      FdtBranch
   );
-
-#endif // ARM_GENERIC_TIMER_PARSER_H_

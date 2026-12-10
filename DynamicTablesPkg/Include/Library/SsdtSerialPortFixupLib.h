@@ -6,8 +6,7 @@
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 
-#ifndef SSDT_SERIAL_PORT_LIB_H_
-#define SSDT_SERIAL_PORT_LIB_H_
+#pragma once
 
 /** Build a SSDT table describing the input serial port.
 
@@ -65,4 +64,15 @@ ValidateSerialPortInfo (
   IN        UINT32                           SerialPortCount
   );
 
-#endif // SSDT_SERIAL_PORT_LIB_H_
+/** Validate the Serial Port Architecture Information.
+
+  @param [in]  SerialPortInfoTable    Table of CM_ARCH_COMMON_SERIAL_PORT_INFO.
+
+  @retval EFI_SUCCESS             Success.
+  @retval EFI_INVALID_PARAMETER   Invalid parameter.
+**/
+EFI_STATUS
+EFIAPI
+ArchValidateSerialPortInfo (
+  IN  CONST CM_ARCH_COMMON_SERIAL_PORT_INFO  *SerialPortInfo
+  );

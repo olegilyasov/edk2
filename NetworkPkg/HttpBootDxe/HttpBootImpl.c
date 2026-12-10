@@ -9,6 +9,15 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 
 #include "HttpBootDxe.h"
 
+//
+// Forward declaration for HttpBootUninstallCallback which is called from
+// HttpBootInstallCallback's error path before its definition.
+//
+VOID
+HttpBootUninstallCallback (
+  IN HTTP_BOOT_PRIVATE_DATA  *Private
+  );
+
 /**
   Install HTTP Boot Callback Protocol if not installed before.
 
@@ -63,6 +72,27 @@ HttpBootInstallCallback (
     Private->HttpBootCallback = &Private->LoadFileCallback;
   }
 
+  //
+  // Install the EDKII HTTP Callback Protocol to receive TLS events
+  // during the HTTP Boot process.
+  //
+  Private->HttpCallback.Callback = HttpBootHttpCallback;
+  Status                         = gBS->InstallProtocolInterface (
+                                          &ControllerHandle,
+                                          &gEdkiiHttpCallbackProtocolGuid,
+                                          EFI_NATIVE_INTERFACE,
+                                          &Private->HttpCallback
+                                          );
+  if (EFI_ERROR (Status)) {
+    //
+    // Clear the callback pointer so HttpBootUninstallCallback does not attempt
+    // to uninstall the EDKII HTTP Callback Protocol which was never installed.
+    //
+    Private->HttpCallback.Callback = NULL;
+    HttpBootUninstallCallback (Private);
+    return Status;
+  }
+
   return EFI_SUCCESS;
 }
 
@@ -77,21 +107,35 @@ HttpBootUninstallCallback (
   IN HTTP_BOOT_PRIVATE_DATA  *Private
   )
 {
+  EFI_STATUS  Status;
   EFI_HANDLE  ControllerHandle;
 
-  if (Private->HttpBootCallback == &Private->LoadFileCallback) {
-    if (!Private->UsingIpv6) {
-      ControllerHandle = Private->Ip4Nic->Controller;
-    } else {
-      ControllerHandle = Private->Ip6Nic->Controller;
-    }
+  if (!Private->UsingIpv6) {
+    ControllerHandle = Private->Ip4Nic->Controller;
+  } else {
+    ControllerHandle = Private->Ip6Nic->Controller;
+  }
 
+  if (Private->HttpBootCallback == &Private->LoadFileCallback) {
     gBS->UninstallProtocolInterface (
            ControllerHandle,
            &gEfiHttpBootCallbackProtocolGuid,
            Private->HttpBootCallback
            );
     Private->HttpBootCallback = NULL;
+  }
+
+  if (Private->HttpCallback.Callback != NULL) {
+    Status = gBS->UninstallProtocolInterface (
+                    ControllerHandle,
+                    &gEdkiiHttpCallbackProtocolGuid,
+                    &Private->HttpCallback
+                    );
+    if (!EFI_ERROR (Status)) {
+      Private->HttpCallback.Callback = NULL;
+    } else {
+      DEBUG ((DEBUG_ERROR, "HttpBootUninstallCallback: Failed to uninstall EDKII HTTP Callback Protocol - %r\n", Status));
+    }
   }
 }
 
@@ -269,8 +313,6 @@ HttpBootDhcp (
     return EFI_NOT_STARTED;
   }
 
-  Status = EFI_DEVICE_ERROR;
-
   if (!Private->UsingIpv6) {
     //
     // Start D.O.R.A process to get a IPv4 address and other boot information.
@@ -390,8 +432,7 @@ HttpBootGetBootFileCaller (
         if (*BufferSize < Private->BootFileSize) {
           *BufferSize = Private->BootFileSize;
           *ImageType  = Private->ImageType;
-          Status      = EFI_BUFFER_TOO_SMALL;
-          return Status;
+          return EFI_BUFFER_TOO_SMALL;
         }
 
         //
@@ -406,10 +447,14 @@ HttpBootGetBootFileCaller (
                      ImageType
                      );
           if (!EFI_ERROR (Status) ||
-              ((Status != EFI_TIMEOUT) && (Status != EFI_DEVICE_ERROR)) ||
-              (Retries >= PcdGet32 (PcdMaxHttpResumeRetries)))
+              ((Status != EFI_TIMEOUT) && (Status != EFI_DEVICE_ERROR)))
           {
-            break;
+            return Status;
+          }
+
+          if (Retries == PcdGet32 (PcdMaxHttpResumeRetries)) {
+            DEBUG ((DEBUG_ERROR, "HttpBootGetBootFileCaller: Error downloading NBP file, even after trying to resume %d times.\n", Retries));
+            return Status;
           }
 
           //
@@ -421,23 +466,22 @@ HttpBootGetBootFileCaller (
           HttpIoDestroyIo (&Private->HttpIo);
           Status = HttpBootCreateHttpIo (Private);
           if (EFI_ERROR (Status)) {
-            break;
+            return Status;
           }
 
           DEBUG ((DEBUG_WARN | DEBUG_INFO, "HttpBootGetBootFileCaller: NBP file download interrupted, will try to resume the operation.\n"));
           gBS->Stall (1000 * 1000 * PcdGet32 (PcdHttpDelayBetweenResumeRetries));
         }
 
-        if (EFI_ERROR (Status) && (Retries >= PcdGet32 (PcdMaxHttpResumeRetries))) {
-          DEBUG ((DEBUG_ERROR, "HttpBootGetBootFileCaller: Error downloading NBP file, even after trying to resume %d times.\n", Retries));
-        }
-
-        return Status;
+        //
+        // Only reach here if the for loop above is not executed, which means PcdMaxHttpResumeRetries is 0.
+        //
+        return EFI_UNSUPPORTED;
 
       case GetBootFileError:
       default:
         AsciiPrint ("\n  Error: Could not retrieve NBP file size from HTTP server.\n");
-        return Status;
+        return EFI_UNSUPPORTED;
     }
   }
 }
@@ -930,3 +974,50 @@ GLOBAL_REMOVE_IF_UNREFERENCED
 EFI_HTTP_BOOT_CALLBACK_PROTOCOL  gHttpBootDxeHttpBootCallback = {
   HttpBootCallback
 };
+
+/**
+  Callback function that is invoked when an HTTP event occurs during HTTP Boot.
+
+  This function handles all HTTP callback events and prints error messages
+  to the screen when an error is encountered during the HTTP Boot process.
+
+  @param[in]  This              Pointer to the EDKII_HTTP_CALLBACK_PROTOCOL instance.
+  @param[in]  Event             The event that occurs in the current state.
+  @param[in]  EventStatus       The Status of Event, EFI_SUCCESS or other errors.
+**/
+VOID
+EFIAPI
+HttpBootHttpCallback (
+  IN EDKII_HTTP_CALLBACK_PROTOCOL  *This,
+  IN EDKII_HTTP_CALLBACK_EVENT     Event,
+  IN EFI_STATUS                    EventStatus
+  )
+{
+  if (EFI_ERROR (EventStatus)) {
+    switch (Event) {
+      case HttpEventDns:
+        AsciiPrint ("\n  Error: DNS resolution failed - %r.\n", EventStatus);
+        break;
+
+      case HttpEventConnectTcp:
+        AsciiPrint ("\n  Error: TCP connection failed - %r.\n", EventStatus);
+        break;
+
+      case HttpEventTlsConnectSession:
+        AsciiPrint ("\n  Error: TLS session connection failed - %r.\n", EventStatus);
+        break;
+
+      case HttpEventInitSession:
+        AsciiPrint ("\n  Error: HTTP session initialization failed - %r.\n", EventStatus);
+        break;
+
+      case HttpEventTlsConfigured:
+        AsciiPrint ("\n  Error: TLS configuration failed - %r.\n", EventStatus);
+        break;
+
+      default:
+        AsciiPrint ("\n  Error: Unknown HTTP event - %r.\n", EventStatus);
+        break;
+    }
+  }
+}

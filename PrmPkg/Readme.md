@@ -35,7 +35,8 @@ firmware flash map.
 
 To build `PrmPkg` as a standalone package:
 
-1. If new to EDK II, follow the directions in [Getting Started with EDK II](https://github.com/tianocore/tianocore.github.io/wiki/Getting-Started-with-EDK-II)
+1. If new to EDK II, follow the directions in
+   [Getting Started with EDK II](https://www.tianocore.org/tianocore-wiki.github.io/development/tutorials-howto/getting_started_with_edk_ii.html)
 
 2. Clone the *master* branch on the edk2 repository locally \
    ``git clone https://github.com/tianocore/edk2.git``
@@ -71,7 +72,7 @@ on IA32 with the unique UEFI configuration required.
 > later in this document and dump the PRMT table in the OS to check if your PRM module is represented as expected.
 
 * AArch64
-    ``build -p PrmPkg/PrmPkg.dsc -a AARCH64 -t GCC5``
+    ``build -p PrmPkg/PrmPkg.dsc -a AARCH64 -t GCC``
 
 ### PRM Platform GUID
 
@@ -96,8 +97,8 @@ the package being built.
 Like a typical EDK II package, the PrmPkg binary build output can be found in the Build directory in the edk2
 workspace. The organization in that directory follows the same layout as other EDK II packages.
 
-For example, that path to PRM module sample binaries for a DEBUG VS2022 X64 build is: \
-``edk2/Build/Prm/DEBUG_VS2022/X64/PrmPkg/Samples``
+For example, that path to PRM module sample binaries for a DEBUG VS2026 X64 build is: \
+``edk2/Build/Prm/DEBUG_VS2026/X64/PrmPkg/Samples``
 
 ## Overview
 

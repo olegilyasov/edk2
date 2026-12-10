@@ -9,8 +9,7 @@
 
 **/
 
-#ifndef _MM_CORE_H_
-#define _MM_CORE_H_
+#pragma once
 
 #include <PiMm.h>
 #include <StandaloneMm.h>
@@ -48,6 +47,7 @@
 #include <Library/StandaloneMmMemLib.h>
 #include <Library/HobLib.h>
 #include <Library/PerformanceLib.h>
+#include <Library/SafeIntLib.h>
 
 #include "StandaloneMmCorePrivateData.h"
 
@@ -1025,5 +1025,3 @@ VOID
 MmFreeShadowedFvs (
   VOID
   );
-
-#endif

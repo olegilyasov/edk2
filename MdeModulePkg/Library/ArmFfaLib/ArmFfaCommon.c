@@ -2,6 +2,8 @@
   Arm Ffa library common code.
 
   Copyright (c) 2024, Arm Limited. All rights reserved.<BR>
+  Copyright (c) Qualcomm Technologies, Inc. All rights reserved.<BR>
+
   SPDX-License-Identifier: BSD-2-Clause-Patent
 
    @par Glossary:
@@ -22,7 +24,9 @@
 #include <Library/BaseMemoryLib.h>
 #include <Library/DebugLib.h>
 #include <Library/HobLib.h>
+#include <Library/MemoryAllocationLib.h>
 #include <Library/PcdLib.h>
+#include <Library/SafeIntLib.h>
 
 #include <IndustryStandard/ArmFfaSvc.h>
 #include <IndustryStandard/ArmFfaPartInfo.h>
@@ -32,8 +36,27 @@
 
 #include "ArmFfaCommon.h"
 
-BOOLEAN  gFfaSupported;
-UINT16   gPartId;
+//
+// Iteration state for FFA_PARTITION_INFO_GET_REGS.
+//
+typedef struct {
+  UINT64     Uuid[2];
+  UINT16     NextIndex;
+  UINT16     Tag;
+  BOOLEAN    Complete;
+} PART_INFO_REGS_CURSOR;
+
+//
+// Descriptors returned by one FFA_PARTITION_INFO_GET_REGS invocation.
+// Entries points into Args, so a page must not be copied.
+//
+typedef struct {
+  UINT32          TotalCount;
+  UINT32          EntryCount;
+  UINT16          DescSize;
+  CONST UINT8     *Entries;
+  ARM_FFA_ARGS    Args;
+} PART_INFO_REGS_PAGE;
 
 /**
   Convert EFI_STATUS to FFA return code.
@@ -68,6 +91,8 @@ EfiStatusToFfaStatus (
       return ARM_FFA_RET_NODATA;
     case EFI_NOT_READY:
       return ARM_FFA_RET_NOT_READY;
+    case EFI_TIMEOUT:
+      return ARM_FFA_RET_RETRY;
     default:
       return ARM_FFA_RET_NOT_SUPPORTED;
   }
@@ -106,6 +131,8 @@ FfaStatusToEfiStatus (
       return EFI_NOT_FOUND;
     case ARM_FFA_RET_NOT_READY:
       return EFI_NOT_READY;
+    case ARM_FFA_RET_RETRY:
+      return EFI_TIMEOUT;
     default:
       return EFI_UNSUPPORTED;
   }
@@ -172,49 +199,34 @@ ArmCallFfa (
 }
 
 /**
-  Check FF-A support or not.
-
-  @retval TRUE                   Supported
-  @retval FALSE                  Not supported
-
-**/
-BOOLEAN
-EFIAPI
-IsFfaSupported (
-  IN VOID
-  )
-{
-  return gFfaSupported;
-}
-
-/**
   Get FF-A version.
 
-  @param [in]    RequestMajorVersion          Minimal request major version
-  @param [in]    RequestMinorVersion          Minimal request minor version
-  @param [out]   CurrentMajorVersion          Current major version
-  @param [out]   CurrentMinorVersion          Current minor version
+  @param [in]    RequestVersion          Minimal request version
+  @param [out]   CurrentVersion          Current major version
+
+  @retval EFI_SUCCESS              Success to get supported FF-A version.
+  @retval EFI_INVALID_PARAMETER    Invalid Parameter.
+  @retval EFI_UNSUPPORTED          FF-A isn't supported.
 
 **/
 EFI_STATUS
 EFIAPI
 ArmFfaLibGetVersion (
-  IN  UINT16  RequestMajorVersion,
-  IN  UINT16  RequestMinorVersion,
-  OUT UINT16  *CurrentMajorVersion,
-  OUT UINT16  *CurrentMinorVersion
+  IN  UINT32  RequestVersion,
+  OUT UINT32  *CurrentVersion
   )
 {
   EFI_STATUS    Status;
   ARM_FFA_ARGS  FfaArgs;
 
+  if (CurrentVersion == NULL) {
+    return EFI_INVALID_PARAMETER;
+  }
+
   ZeroMem (&FfaArgs, sizeof (ARM_FFA_ARGS));
 
   FfaArgs.Arg0 = ARM_FID_FFA_VERSION;
-  FfaArgs.Arg1 = ARM_FFA_CREATE_VERSION (
-                   RequestMajorVersion,
-                   RequestMinorVersion
-                   );
+  FfaArgs.Arg1 = RequestVersion;
 
   ArmCallFfa (&FfaArgs);
 
@@ -223,13 +235,7 @@ ArmFfaLibGetVersion (
     return Status;
   }
 
-  if (CurrentMajorVersion != NULL) {
-    *CurrentMajorVersion = ARM_FFA_MAJOR_VERSION_GET (FfaArgs.Arg0);
-  }
-
-  if (CurrentMinorVersion != NULL) {
-    *CurrentMinorVersion = ARM_FFA_MINOR_VERSION_GET (FfaArgs.Arg0);
-  }
+  *CurrentVersion = FfaArgs.Arg0;
 
   return EFI_SUCCESS;
 }
@@ -348,6 +354,13 @@ ArmFfaLibRxRelease (
   ZeroMem (&FfaArgs, sizeof (ARM_FFA_ARGS));
 
   FfaArgs.Arg0 = ARM_FID_FFA_RX_RELEASE;
+
+  /*
+   * Per Table 13.21: FFA_RX_RELEASE function syntax in
+   * DEN0077A_Firmware_Framework_Arm_A-profile_1.3_ALP1.pdf
+   * PartId should be set to 0 in ARM_FID_FFA_RX_RELEASE.
+   */
+  PartId       = 0;
   FfaArgs.Arg1 = PartId;
 
   ArmCallFfa (&FfaArgs);
@@ -531,6 +544,332 @@ ErrorHandler:
 }
 
 /**
+  Invoked by an endpoint to yield control back to the component
+  that called it. This prevents long running transactions from
+  being caught up in the secure world. Endpoint will need to be
+  invoked with FFA_RUN after the specified timeout.
+
+  @param [in]   TimeoutUs    The timeout indicating the time in which
+                             the endpoint is required to be run in
+                             microseconds.
+
+  @return EFI_SUCCESS
+  @return Other              Error
+
+**/
+EFI_STATUS
+EFIAPI
+ArmFfaLibYield (
+  IN  UINT64  TimeoutUs
+  )
+{
+  ARM_FFA_ARGS   FfaArgs;
+  UINT64         TimeoutNs;
+  RETURN_STATUS  ReturnStatus;
+
+  ZeroMem (&FfaArgs, sizeof (ARM_FFA_ARGS));
+
+  ReturnStatus = SafeUint64Mult (TimeoutUs, 1000, &TimeoutNs);
+  if (ReturnStatus != RETURN_SUCCESS) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  FfaArgs.Arg0 = ARM_FID_FFA_YIELD;
+  FfaArgs.Arg2 = (UINT32)TimeoutNs;
+  FfaArgs.Arg3 = (UINT32)(TimeoutNs >> 32);
+
+  ArmCallFfa (&FfaArgs);
+
+  return FfaArgsToEfiStatus (&FfaArgs);
+}
+
+/**
+  Initialize a cursor to enumerate partition information via registers.
+
+  @param [in]   ServiceGuid       Service guid, or NULL for all partitions.
+  @param [out]  Cursor            Cursor positioned at the first descriptor.
+
+**/
+STATIC
+VOID
+PartitionInfoRegsCursorInit (
+  IN  EFI_GUID               *ServiceGuid OPTIONAL,
+  OUT PART_INFO_REGS_CURSOR  *Cursor
+  )
+{
+  if (Cursor == NULL) {
+    return;
+  }
+
+  ZeroMem (Cursor, sizeof (*Cursor));
+  if (ServiceGuid != NULL) {
+    ConvertGuidToUuid (ServiceGuid, (GUID *)Cursor->Uuid);
+  }
+}
+
+/**
+  Retrieve the next page of partition information descriptors via registers.
+
+  On success, the cursor is advanced past the returned descriptors.
+
+  @param [in, out]  Cursor          Enumeration state.
+  @param [out]      Page            Descriptors returned by this invocation.
+
+  @retval EFI_SUCCESS               A page was returned.
+  @retval EFI_INVALID_PARAMETER     The response metadata is malformed.
+  @retval Other                     The FF-A call failed.
+
+**/
+STATIC
+EFI_STATUS
+PartitionInfoRegsGetNextPage (
+  IN OUT PART_INFO_REGS_CURSOR  *Cursor,
+  OUT    PART_INFO_REGS_PAGE    *Page
+  )
+{
+  EFI_STATUS  Status;
+  UINT64      Metadata;
+  UINT16      LastIndex;
+  UINT16      CurrentIndex;
+
+  if ((Cursor == NULL) || (Page == NULL)) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  ASSERT (!Cursor->Complete);
+
+  ZeroMem (&Page->Args, sizeof (Page->Args));
+  Page->Args.Arg0 = ARM_FID_FFA_PARTITION_INFO_GET_REGS;
+  Page->Args.Arg1 = Cursor->Uuid[0];
+  Page->Args.Arg2 = Cursor->Uuid[1];
+  Page->Args.Arg3 = ((UINTN)Cursor->Tag << FFA_PART_INFO_START_TAG_SHIFT) |
+                    ((UINTN)Cursor->NextIndex << FFA_PART_INFO_START_IDX_SHIFT);
+
+  ArmCallFfa (&Page->Args);
+
+  Status = FfaArgsToEfiStatus (&Page->Args);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Metadata       = Page->Args.Arg2;
+  LastIndex      = (UINT16)((Metadata >> FFA_PART_INFO_METADATA_LAST_IDX_SHIFT) & FFA_PART_INFO_IDX_MASK);
+  CurrentIndex   = (UINT16)((Metadata >> FFA_PART_INFO_METADATA_CURRENT_IDX_SHIFT) & FFA_PART_INFO_IDX_MASK);
+  Page->DescSize = (UINT16)((Metadata >> FFA_PART_INFO_METADATA_DESC_SIZE_SHIFT) & FFA_PART_INFO_DESC_SIZE_MASK);
+
+  if ((CurrentIndex < Cursor->NextIndex) || (CurrentIndex > LastIndex) ||
+      (Page->DescSize < sizeof (EFI_FFA_PART_INFO_DESC)))
+  {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  Page->TotalCount = (UINT32)LastIndex + 1;
+  Page->EntryCount = (UINT32)CurrentIndex - Cursor->NextIndex + 1;
+
+  //
+  // Descriptors are returned in x3 - x17.
+  //
+  if ((Page->EntryCount * Page->DescSize) > (sizeof (Page->Args) - OFFSET_OF (ARM_FFA_ARGS, Arg3))) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  Page->Entries = (CONST UINT8 *)&Page->Args.Arg3;
+
+  Cursor->Tag      = (UINT16)((Metadata >> FFA_PART_INFO_METADATA_TAG_SHIFT) & FFA_PART_INFO_TAG_MASK);
+  Cursor->Complete = (BOOLEAN)(CurrentIndex == LastIndex);
+  if (!Cursor->Complete) {
+    Cursor->NextIndex = CurrentIndex + 1;
+  }
+
+  return EFI_SUCCESS;
+}
+
+/**
+  Get number of Partitions via registers.
+  This function is supported by aarch64 only.
+
+  @param [in]       ServiceGuid       Service guid.
+  @param [out]      PartDescCount     Return number of partition info related to
+                                      ServiceGuid.
+
+  @retval EFI_SUCCESS
+  @retval EFI_UNSUPPORTED
+  @retval EFI_INVALID_PARAMETER
+  @retval Other              Error
+
+**/
+EFI_STATUS
+EFIAPI
+ArmFfaLibPartitionCountGetRegs (
+  IN  EFI_GUID  *ServiceGuid,
+  OUT UINT32    *PartDescCount
+  )
+{
+  EFI_STATUS             Status;
+  PART_INFO_REGS_CURSOR  Cursor;
+  PART_INFO_REGS_PAGE    Page;
+
+  if (PartDescCount == NULL) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  PartitionInfoRegsCursorInit (ServiceGuid, &Cursor);
+  Status = PartitionInfoRegsGetNextPage (&Cursor, &Page);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  *PartDescCount = Page.TotalCount;
+
+  return EFI_SUCCESS;
+}
+
+/**
+  Get Partition info via registers.
+  This function is supported by aarch64 only.
+
+  @param [in]       ServiceGuid       Service guid.
+  @param [in,out]   PartDescCount     Number of PartDesc.
+                                      It'll return the copied number of
+                                      partition info in PartDesc.
+  @param [out]      PartDesc          Partition information Buffer
+
+  @retval EFI_SUCCESS
+  @retval EFI_UNSUPPORTED
+  @retval EFI_INVALID_PARAMETER
+  @retval EFI_BUFFER_TOO_SMALL
+  @retval Other                       Error
+
+**/
+EFI_STATUS
+EFIAPI
+ArmFfaLibPartitionInfoGetRegs (
+  IN EFI_GUID                 *ServiceGuid,
+  IN OUT UINT32               *PartDescCount,
+  OUT EFI_FFA_PART_INFO_DESC  *PartDesc
+  )
+{
+  EFI_STATUS             Status;
+  PART_INFO_REGS_CURSOR  Cursor;
+  PART_INFO_REGS_PAGE    Page;
+  UINT32                 Copied;
+  UINT32                 ToCopy;
+
+  if ((PartDescCount == NULL) || (PartDesc == NULL)) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  if (*PartDescCount == 0) {
+    return EFI_BUFFER_TOO_SMALL;
+  }
+
+  PartitionInfoRegsCursorInit (ServiceGuid, &Cursor);
+  Copied = 0;
+
+  do {
+    Status = PartitionInfoRegsGetNextPage (&Cursor, &Page);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
+    // This interface returns the fixed EFI_FFA_PART_INFO_DESC layout only.
+    if (Page.DescSize != sizeof (EFI_FFA_PART_INFO_DESC)) {
+      return EFI_INVALID_PARAMETER;
+    }
+
+    ToCopy = MIN (Page.EntryCount, *PartDescCount - Copied);
+    CopyMem (&PartDesc[Copied], Page.Entries, ToCopy * sizeof (EFI_FFA_PART_INFO_DESC));
+    Copied += ToCopy;
+  } while (!Cursor.Complete && (Copied < *PartDescCount));
+
+  *PartDescCount = Copied;
+
+  return EFI_SUCCESS;
+}
+
+/**
+  Get Partition info via registers.
+  This function is supported by aarch64 only.
+
+  @param [in]       ServiceGuid       Service guid.
+  @param [out]      PartDesc          Partition information Buffer
+  @param [in, out]  PartDescSize      Return size of requested partition info related
+                                      to Service guid when PartDesc == NULL.
+                                      Otherwise return size of partition info
+                                      copied in PartDesc
+  @param [out]      Count             On successful return, number of partition info entries retrieved.
+                                      On buffer too small, the total number of partition info entries available.
+
+  @retval EFI_SUCCESS               The partition info was retrieved successfully.
+  @retval EFI_UNSUPPORTED           The partition discovery is not supported over registers.
+  @retval EFI_INVALID_PARAMETER     PartDescSize or Count is NULL, or PartDescSize is not zero for a size query run.
+  @retval EFI_BUFFER_TOO_SMALL      The provided buffer is too small to hold the partition info, needed size will be populated in PartDescSize.
+  @retval Other                     Other errors encountered during the operation.
+
+**/
+EFI_STATUS
+EFIAPI
+ArmFfaLibPartitionInfoGetRegsWithSize (
+  IN EFI_GUID    *ServiceGuid,
+  OUT VOID       *PartDesc OPTIONAL,
+  IN OUT UINT32  *PartDescSize,
+  OUT UINT32     *Count
+  )
+{
+  EFI_STATUS             Status;
+  PART_INFO_REGS_CURSOR  Cursor;
+  PART_INFO_REGS_PAGE    Page;
+  UINT8                  *Output;
+  UINT32                 Remaining;
+  UINT32                 ToCopy;
+  UINT16                 DescSize;
+
+  if ((PartDescSize == NULL) || (Count == NULL)) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  if ((PartDesc == NULL) && (*PartDescSize != 0)) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  PartitionInfoRegsCursorInit (ServiceGuid, &Cursor);
+  Output    = PartDesc;
+  Remaining = *PartDescSize;
+  DescSize  = 0;
+  *Count    = 0;
+
+  do {
+    Status = PartitionInfoRegsGetNextPage (&Cursor, &Page);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
+    // Callers walk the output buffer with a single stride.
+    if ((DescSize != 0) && (Page.DescSize != DescSize)) {
+      return EFI_INVALID_PARAMETER;
+    }
+
+    DescSize = Page.DescSize;
+    ToCopy   = MIN (Page.EntryCount, Remaining / DescSize);
+    if (ToCopy == 0) {
+      // Size query, or the buffer cannot hold a single descriptor.
+      *Count        = Page.TotalCount;
+      *PartDescSize = Page.TotalCount * DescSize;
+      return EFI_BUFFER_TOO_SMALL;
+    }
+
+    CopyMem (Output, Page.Entries, ToCopy * DescSize);
+    Output    += ToCopy * DescSize;
+    Remaining -= ToCopy * DescSize;
+    *Count    += ToCopy;
+  } while (!Cursor.Complete && (Remaining >= DescSize));
+
+  *PartDescSize = *PartDescSize - Remaining;
+
+  return EFI_SUCCESS;
+}
+
+/**
   Restore the context which was interrupted with FFA_INTERRUPT (EFI_INTERRUPT_PENDING).
 
   @param [in]   PartId       Partition id
@@ -560,12 +899,12 @@ ArmFfaLibRun (
   ArmCallFfa (&FfaArgs);
 
   Status = FfaArgsToEfiStatus (&FfaArgs);
-  if (EFI_ERROR (Status)) {
-    return Status;
-  }
 
   if (DirectMsgArg != NULL) {
     ZeroMem (DirectMsgArg, sizeof (DIRECT_MSG_ARGS));
+
+    // Copy the FFA header to the direct message arguments
+    CopyMem (&(DirectMsgArg->Header), &FfaArgs, sizeof (DirectMsgArg->Header));
 
     if (FfaArgs.Arg0 == ARM_FID_FFA_MSG_SEND_DIRECT_RESP) {
       DirectMsgArg->Arg0 = FfaArgs.Arg3;
@@ -601,6 +940,8 @@ ArmFfaLibRun (
   @param [in]      Flags            Message flags
   @param [in, out] ImpDefArgs       Implemented defined arguments and
                                     Implemented defined return values
+                                    The header registers (x0-x2) will be initialized
+                                    with the values from DestPartId and Flags.
 
   @retval EFI_SUCCESS               Success
   @retval Others                    Error
@@ -616,15 +957,21 @@ ArmFfaLibMsgSendDirectReq (
 {
   EFI_STATUS    Status;
   ARM_FFA_ARGS  FfaArgs;
+  UINT16        PartId;
 
-  if ((DestPartId == gPartId) || (ImpDefArgs == NULL)) {
+  Status = ArmFfaLibGetPartId (&PartId);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  if ((DestPartId == PartId) || (ImpDefArgs == NULL)) {
     return EFI_INVALID_PARAMETER;
   }
 
   ZeroMem (&FfaArgs, sizeof (ARM_FFA_ARGS));
 
   FfaArgs.Arg0 = ARM_FID_FFA_MSG_SEND_DIRECT_REQ;
-  FfaArgs.Arg1 = PACK_PARTITION_ID_INFO (gPartId, DestPartId);
+  FfaArgs.Arg1 = PACK_PARTITION_ID_INFO (PartId, DestPartId);
   FfaArgs.Arg2 = Flags;
   FfaArgs.Arg3 = ImpDefArgs->Arg0;
   FfaArgs.Arg4 = ImpDefArgs->Arg1;
@@ -636,6 +983,7 @@ ArmFfaLibMsgSendDirectReq (
 
   Status = FfaArgsToEfiStatus (&FfaArgs);
   if (EFI_ERROR (Status)) {
+    CopyMem (ImpDefArgs, &FfaArgs, sizeof (DIRECT_MSG_ARGS));
     return Status;
   }
 
@@ -655,6 +1003,8 @@ ArmFfaLibMsgSendDirectReq (
   @param [in]       ServiceGuid      Service guid
   @param [in, out]  ImpDefArgs       Implemented defined arguments and
                                      Implemented defined return values
+                                     The header registers (x0-x3) will be
+                                     initialized with the values from DestPartId and ServiceGuid.
 
   @retval EFI_SUCCESS               Success
   @retval Others                    Error
@@ -671,6 +1021,7 @@ ArmFfaLibMsgSendDirectReq2 (
   EFI_STATUS    Status;
   UINT64        Uuid[2];
   ARM_FFA_ARGS  FfaArgs;
+  UINT16        PartId;
 
   /*
    * Direct message request 2 is only supported on AArch64.
@@ -679,7 +1030,12 @@ ArmFfaLibMsgSendDirectReq2 (
     return EFI_UNSUPPORTED;
   }
 
-  if ((DestPartId == gPartId) || (ImpDefArgs == NULL)) {
+  Status = ArmFfaLibGetPartId (&PartId);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  if ((DestPartId == PartId) || (ImpDefArgs == NULL)) {
     return EFI_INVALID_PARAMETER;
   }
 
@@ -692,7 +1048,7 @@ ArmFfaLibMsgSendDirectReq2 (
   ZeroMem (&FfaArgs, sizeof (ARM_FFA_ARGS));
 
   FfaArgs.Arg0  = ARM_FID_FFA_MSG_SEND_DIRECT_REQ2;
-  FfaArgs.Arg1  = PACK_PARTITION_ID_INFO (gPartId, DestPartId);
+  FfaArgs.Arg1  = PACK_PARTITION_ID_INFO (PartId, DestPartId);
   FfaArgs.Arg2  = Uuid[0];
   FfaArgs.Arg3  = Uuid[1];
   FfaArgs.Arg4  = ImpDefArgs->Arg0;
@@ -714,6 +1070,7 @@ ArmFfaLibMsgSendDirectReq2 (
 
   Status = FfaArgsToEfiStatus (&FfaArgs);
   if (EFI_ERROR (Status)) {
+    CopyMem (ImpDefArgs, &FfaArgs, sizeof (DIRECT_MSG_ARGS));
     return Status;
   }
 
@@ -738,55 +1095,297 @@ ArmFfaLibMsgSendDirectReq2 (
 /**
   Common ArmFfaLib init.
 
+  @param [out] PartId            PartitionId
+  @param [out] IsFfaSupported    FF-A supported flag
+
   @retval EFI_SUCCESS            Success
-  @retval EFI_UNSUPPORTED        FF-A isn't supported
+  @retval EFI_INVALID_PARAMETER  Invalid parameter
   @retval Others                 Error
 
 **/
 EFI_STATUS
 EFIAPI
 ArmFfaLibCommonInit (
-  IN VOID
+  OUT UINT16   *PartId,
+  OUT BOOLEAN  *IsFfaSupported
   )
 {
   EFI_STATUS  Status;
-  UINT16      CurrentMajorVersion;
-  UINT16      CurrentMinorVersion;
 
-  gFfaSupported = FALSE;
-
-  Status = ArmFfaLibGetVersion (
-             ARM_FFA_MAJOR_VERSION,
-             ARM_FFA_MINOR_VERSION,
-             &CurrentMajorVersion,
-             &CurrentMinorVersion
-             );
-  if (EFI_ERROR (Status)) {
-    return EFI_UNSUPPORTED;
+  if ((PartId == NULL) || (IsFfaSupported == NULL)) {
+    return EFI_INVALID_PARAMETER;
   }
 
-  if ((ARM_FFA_MAJOR_VERSION != CurrentMajorVersion) ||
-      (ARM_FFA_MINOR_VERSION > CurrentMinorVersion))
-  {
-    DEBUG ((
-      DEBUG_INFO,
-      "Incompatible FF-A Versions.\n" \
-      "Request Version: Major=0x%x, Minor=0x%x.\n" \
-      "Current Version: Major=0x%x, Minor>=0x%x.\n",
-      ARM_FFA_MAJOR_VERSION,
-      ARM_FFA_MINOR_VERSION,
-      CurrentMajorVersion,
-      CurrentMinorVersion
-      ));
-    return EFI_UNSUPPORTED;
-  }
+  *IsFfaSupported = ArmFfaLibIsFfaSupported ();
 
-  Status = ArmFfaLibPartitionIdGet (&gPartId);
+  Status = ArmFfaLibPartitionIdGet (PartId);
   if (EFI_ERROR (Status)) {
     return Status;
   }
 
-  gFfaSupported = TRUE;
+  return EFI_SUCCESS;
+}
+
+/**
+  Helper to retrieve the first partition information associated with
+  a service GUID via registers.
+
+  @param [in]       ServiceGuid       Service guid.
+  @param [in, out]  PartDescCount     Return number of partition info related to
+                                      Service guid when PartDesc == NULL.
+                                      Otherwise return number of partition info
+                                      copied in ParcDesc
+  @param [out]      PartDesc          Partition information Buffer
+
+  @retval EFI_SUCCESS
+  @retval EFI_UNSUPPORTED
+  @retval EFI_INVALID_PARAMETER
+  @retval Other                       Error
+
+**/
+EFI_STATUS
+EFIAPI
+ArmFfaLibGetPartitionInfo (
+  IN EFI_GUID                 *ServiceGuid,
+  OUT EFI_FFA_PART_INFO_DESC  *PartDesc
+  )
+{
+  EFI_STATUS  Status;
+  VOID        *TxBuffer;
+  UINT64      TxBufferSize;
+  VOID        *RxBuffer;
+  UINT64      RxBufferSize;
+  UINT32      Count;
+  UINT32      Size;
+  UINT16      PartId;
+
+  if (PartDesc == NULL) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  Count = 1;
+
+  Status = ArmFfaLibPartitionInfoGetRegs (ServiceGuid, &Count, PartDesc);
+  if (!EFI_ERROR (Status)) {
+    return EFI_SUCCESS;
+  }
+
+  Status = ArmFfaLibGetRxTxBuffers (
+             &TxBuffer,
+             &TxBufferSize,
+             &RxBuffer,
+             &RxBufferSize
+             );
+  if (EFI_ERROR (Status)) {
+    DEBUG ((
+      DEBUG_ERROR,
+      "%a: Failed to get Rx/Tx Buffer. Status: %r\n",
+      __func__,
+      Status
+      ));
+    return Status;
+  }
+
+  Status = ArmFfaLibPartitionInfoGet (
+             ServiceGuid,
+             FFA_PART_INFO_FLAG_TYPE_DESC,
+             &Count,
+             &Size
+             );
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Status = ArmFfaLibGetPartId (&PartId);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  if ((Size < sizeof (EFI_FFA_PART_INFO_DESC))) {
+    ArmFfaLibRxRelease (PartId);
+    return EFI_INVALID_PARAMETER;
+  }
+
+  CopyMem (PartDesc, RxBuffer, sizeof (EFI_FFA_PART_INFO_DESC));
+  ArmFfaLibRxRelease (PartId);
+
+  return EFI_SUCCESS;
+}
+
+/**
+  Helper to retrieve the first partition information associated with
+  a service GUID.
+
+  @param [in]       ServiceGuid       Service guid.
+  @param [out]      PartDesc          Partition information Buffer, optional.
+  @param [in, out]  PartDescSize      Return size of requested partition info related
+                                      to Service guid when PartDesc == NULL.
+                                      Otherwise return size of partition info
+                                      copied in PartDesc
+
+  @retval EFI_SUCCESS               The partition info was retrieved successfully.
+  @retval EFI_UNSUPPORTED           The partition discovery is not supported over registers.
+  @retval EFI_INVALID_PARAMETER     PartDescSize is NULL, or PartDescSize is not zero for a size query run.
+  @retval EFI_BUFFER_TOO_SMALL      The provided buffer is too small to hold the partition info, needed size will be populated in PartDescSize.
+  @retval Other                     Other errors encountered during the operation.
+
+**/
+EFI_STATUS
+EFIAPI
+ArmFfaLibGetPartitionInfoWithSize (
+  IN EFI_GUID    *ServiceGuid,
+  OUT VOID       *PartDesc OPTIONAL,
+  IN OUT UINT32  *PartDescSize
+  )
+{
+  EFI_STATUS  Status;
+  VOID        *RxBuffer;
+  UINT64      RxBufferSize;
+  UINT32      RegCount;
+  UINT32      RxCount;
+  UINT32      Size;
+  UINT16      PartId;
+  UINT32      BufferCapacity;
+
+  if (PartDescSize == NULL) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  if ((PartDesc == NULL) && (*PartDescSize != 0)) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  BufferCapacity = *PartDescSize;
+  Status         = ArmFfaLibPartitionInfoGetRegsWithSize (ServiceGuid, PartDesc, PartDescSize, &RegCount);
+  if ((Status == EFI_SUCCESS) || (Status == EFI_BUFFER_TOO_SMALL)) {
+    // If the partition info could be retrieved via registers, return immediately.
+    // EFI_BUFFER_TOO_SMALL from registers already reports the required size.
+    *PartDescSize = *PartDescSize / RegCount;
+    return Status;
+  }
+
+  Status = ArmFfaLibGetRxTxBuffers (
+             NULL,
+             NULL,
+             &RxBuffer,
+             &RxBufferSize
+             );
+  if (EFI_ERROR (Status)) {
+    DEBUG ((
+      DEBUG_ERROR,
+      "%a: Failed to get Rx/Tx Buffer. Status: %r\n",
+      __func__,
+      Status
+      ));
+    return Status;
+  }
+
+  Status = ArmFfaLibPartitionInfoGet (
+             ServiceGuid,
+             FFA_PART_INFO_FLAG_TYPE_DESC,
+             &RxCount,
+             &Size
+             );
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Status = ArmFfaLibGetPartId (&PartId);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  if ((Size < sizeof (EFI_FFA_PART_INFO_DESC)) || (Size > RxBufferSize)) {
+    ArmFfaLibRxRelease (PartId);
+    return EFI_INVALID_PARAMETER;
+  }
+
+  *PartDescSize = Size;
+  if ((Size > BufferCapacity)) {
+    ArmFfaLibRxRelease (PartId);
+    return EFI_BUFFER_TOO_SMALL;
+  }
+
+  CopyMem (PartDesc, RxBuffer, Size);
+  ArmFfaLibRxRelease (PartId);
+
+  return EFI_SUCCESS;
+}
+
+/**
+  Wrapper function to facilitate retrieving the first partition information descriptor associated with
+  a service GUID.
+
+  @param [in]   ServiceGuid       Service guid.
+  @param [out]  PartDesc          Partition information Buffer, caller is
+                                  responsible for freeing it.
+  @param [out]  PartDescSize      Return size of requested partition info
+                                  related to Service guid copied in PartDesc.
+                                  On success, this will be at least the size of
+                                  EFI_FFA_PART_INFO_DESC.
+
+  @retval EFI_SUCCESS               The partition info was retrieved successfully.
+  @retval EFI_INVALID_PARAMETER     One or more of the input parameters are NULL.
+  @retval EFI_DEVICE_ERROR          ArmFfaLibGetPartitionInfoWithSize returned an unexpected status for the size query run.
+  @retval EFI_OUT_OF_RESOURCES      Unable to allocate memory to host return data.
+  @retval EFI_UNSUPPORTED           The returned partition information is smaller than EFI_FFA_PART_INFO_DESC.
+  @retval Other                     Other errors encountered during the operation.
+
+**/
+EFI_STATUS
+EFIAPI
+ArmFfaLibGetAllocatedPartitionInfo (
+  IN EFI_GUID  *ServiceGuid,
+  OUT VOID     **PartDesc,
+  OUT UINT32   *PartDescSize
+  )
+{
+  EFI_STATUS  Status;
+  UINT32      PartInfoSize;
+  VOID        *PartInfo;
+
+  if ((ServiceGuid == NULL) || (PartDesc == NULL) || (PartDescSize == NULL)) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  *PartDesc    = NULL;
+  PartInfoSize = 0;
+  Status       = ArmFfaLibGetPartitionInfoWithSize (ServiceGuid, NULL, &PartInfoSize);
+  if (Status != EFI_BUFFER_TOO_SMALL) {
+    DEBUG ((
+      DEBUG_ERROR,
+      "Failed to query the partition Info(%g) descriptor size. Status: %r\n",
+      ServiceGuid,
+      Status
+      ));
+    Status = EFI_ERROR (Status) ? Status : EFI_DEVICE_ERROR;
+    return Status;
+  }
+
+  if (PartInfoSize < sizeof (EFI_FFA_PART_INFO_DESC)) {
+    DEBUG ((DEBUG_ERROR, "Partition Info descriptor size is too small. Size: %u\n", PartInfoSize));
+    return EFI_UNSUPPORTED;
+  }
+
+  PartInfo = AllocateZeroPool (PartInfoSize);
+  if (PartInfo == NULL) {
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  Status = ArmFfaLibGetPartitionInfoWithSize (ServiceGuid, PartInfo, &PartInfoSize);
+  if (EFI_ERROR (Status)) {
+    FreePool (PartInfo);
+    DEBUG ((
+      DEBUG_ERROR,
+      "Failed to get partition Info(%g). Status: %r\n",
+      ServiceGuid,
+      Status
+      ));
+    return Status;
+  }
+
+  *PartDesc     = PartInfo;
+  *PartDescSize = PartInfoSize;
 
   return EFI_SUCCESS;
 }
@@ -915,8 +1514,8 @@ GetRxTxBufferMinSizeAndAlign (
 
   MaxSize = ((MaxSize == 0) ? MAX_UINTN : (MaxSize * MinAndAlign));
 
-  if ((MinAndAlign > (PcdGet64 (PcdFfaTxRxPageCount) * EFI_PAGE_SIZE)) ||
-      (MaxSize < (PcdGet64 (PcdFfaTxRxPageCount) * EFI_PAGE_SIZE)))
+  if ((MinAndAlign > (EFI_PAGES_TO_SIZE (PcdGet64 (PcdFfaTxRxPageCount)))) ||
+      (MaxSize < (EFI_PAGES_TO_SIZE (PcdGet64 (PcdFfaTxRxPageCount)))))
   {
     DEBUG ((
       DEBUG_ERROR,
@@ -930,6 +1529,94 @@ GetRxTxBufferMinSizeAndAlign (
   }
 
   *MinSizeAndAlign = MinAndAlign;
+
+  return EFI_SUCCESS;
+}
+
+/**
+  Determine if FF-A is supported
+
+  @retval TRUE if FF-A is supported, FALSE otherwise.
+
+**/
+BOOLEAN
+EFIAPI
+ArmFfaLibIsFfaSupported (
+  IN VOID
+  )
+{
+  EFI_STATUS  Status;
+  UINT32      CurrentVersion;
+
+  Status = ArmFfaLibGetVersion (
+             ARM_FFA_CREATE_VERSION (ARM_FFA_MAJOR_VERSION, ARM_FFA_MINOR_VERSION),
+             &CurrentVersion
+             );
+  if (EFI_ERROR (Status)) {
+    return FALSE;
+  }
+
+  if (!ARM_FFA_ABI_COMPATIBLE (CurrentVersion, ARM_FFA_MAJOR_VERSION, ARM_FFA_MINOR_VERSION)) {
+    DEBUG ((
+      DEBUG_INFO,
+      "Incompatible FF-A Versions.\n" \
+      "Request Version: Major=0x%x, Minor=0x%x.\n" \
+      "Current Version: Major=0x%x, Minor=0x%x.\n",
+      ARM_FFA_MAJOR_VERSION,
+      ARM_FFA_MINOR_VERSION,
+      ARM_FFA_MAJOR_VERSION_GET (CurrentVersion),
+      ARM_FFA_MINOR_VERSION_GET (CurrentVersion)
+      ));
+    return FALSE;
+  }
+
+  return TRUE;
+}
+
+/**
+  Send FF-A Non-secure Resource Info Get Command.
+
+  @param [in]   TargetId         Partition ID to query info from
+  @param [in]   Flags            Additional flags
+  @param [out]  WrittenSize      How much data was written in the transaction
+  @param [out]  RemainingSize    How much data remains to be read
+
+  @retval EFI_SUCCESS               Success, info returned in Rx/Tx buffer
+  @retval EFI_INVALID_PARAMETER     Invalid parameter(s)
+  @retval Others                    Error
+
+**/
+EFI_STATUS
+EFIAPI
+ArmFfaLibFfaNsResInfoGet (
+  IN UINT16   TargetId,
+  IN UINT64   Flags,
+  OUT UINT32  *WrittenSize,
+  OUT UINT32  *RemainingSize
+  )
+{
+  EFI_STATUS    Status;
+  ARM_FFA_ARGS  FfaArgs;
+
+  if ((WrittenSize == NULL) || (RemainingSize == NULL)) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  ZeroMem (&FfaArgs, sizeof (ARM_FFA_ARGS));
+
+  FfaArgs.Arg0 = ARM_FID_FFA_NS_RES_INFO_GET;
+  FfaArgs.Arg1 = TargetId;
+  FfaArgs.Arg2 = Flags;
+
+  ArmCallFfa (&FfaArgs);
+
+  Status = FfaArgsToEfiStatus (&FfaArgs);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  *WrittenSize   = FfaArgs.Arg2 >> 32;
+  *RemainingSize = FfaArgs.Arg2;
 
   return EFI_SUCCESS;
 }

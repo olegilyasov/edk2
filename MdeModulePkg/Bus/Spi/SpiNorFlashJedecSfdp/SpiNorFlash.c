@@ -1,7 +1,7 @@
 /** @file
   SPI NOR Flash operation functions.
 
-  Copyright (C) 2024 Advanced Micro Devices, Inc. All rights reserved.
+  Copyright (C) 2024 - 2026 Advanced Micro Devices, Inc. All rights reserved.
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 
@@ -20,6 +20,8 @@
 /**
   Fill Write Buffer with Opcode, Address, Dummy Bytes, and Data.
 
+  If WriteBytes is non-zero, WriteBuffer must be a valid buffer.
+
   @param[in]    Instance               The instance of SPI_NOR_FLASH
   @param[in]    Opcode                 Opcode for transaction
   @param[in]    DummyBytes             The dummy bytes send to SPI flash device
@@ -29,7 +31,7 @@
   @param[in]    WriteBytes             Number of bytes to write to SPI device
   @param[in]    WriteBuffer            Buffer containing bytes to write to SPI device
 
-  @retval       Size of Data in Buffer
+  @return       Size of data in buffer, or zero if buffer construction fails.
 **/
 UINT32
 FillWriteBuffer (
@@ -43,10 +45,11 @@ FillWriteBuffer (
   IN      UINT8                   *WriteBuffer
   )
 {
-  UINT32  AddressSize;
-  UINT32  BigEndianAddress;
-  UINT32  Index;
-  UINT8   SfdpAddressBytes;
+  UINT32      AddressSize;
+  UINT32      BigEndianAddress;
+  UINT32      Index;
+  UINT8       SfdpAddressBytes;
+  EFI_STATUS  AddressModeStatus;
 
   if ((Instance == NULL) || ((WriteBytes != 0) && (WriteBuffer == NULL))) {
     ASSERT (Instance != NULL);
@@ -94,15 +97,32 @@ FillWriteBuffer (
         }
       }
 
-      if (Instance->Protocol.FlashSize <= SIZE_16MB) {
-        AddressSize = 3;
+      // The device defaults to 3-byte addressing and must be switched per
+      // transaction once the target address crosses the 16MB
+      // (3-byte addressable) boundary. Enter4Byte/Exit4Byte no-op when the
+      // device is already in the requested mode (see CurrentAddressBytes).
+      DEBUG ((DEBUG_VERBOSE, "%a: Flash size=0x%x, target address=0x%x\n", __func__, SfdpGetFlashSize (Instance), Address));
+
+      if (Address >= SIZE_16MB) {
+        AddressModeStatus = Instance->ProtocolEx.Enter4Byte (&Instance->ProtocolEx);
       } else {
-        // SPI part is > 16MB use 4-byte addressing.
-        AddressSize = 4;
+        AddressModeStatus = Instance->ProtocolEx.Exit4Byte (&Instance->ProtocolEx);
       }
+
+      if (EFI_ERROR (AddressModeStatus)) {
+        DEBUG ((DEBUG_ERROR, "%a: Failed to switch address mode: %r\n", __func__, AddressModeStatus));
+        return 0;
+      }
+
+      AddressSize = Instance->CurrentAddressBytes;
     } else {
       DEBUG ((DEBUG_ERROR, "%a: Invalid Address Bytes\n", __func__));
       ASSERT (FALSE);
+    }
+
+    if ((AddressSize != 3) && (AddressSize != 4)) {
+      DEBUG ((DEBUG_ERROR, "%a: Invalid address size: %u\n", __func__, AddressSize));
+      return 0;
     }
 
     BigEndianAddress   = SwapBytes32 ((UINT32)Address);
@@ -113,14 +133,6 @@ FillWriteBuffer (
       AddressSize
       );
     Index += AddressSize;
-  }
-
-  if (SfdpAddressBytes == SPI_ADDR_3OR4BYTE) {
-    //
-    // TODO:
-    // We may need to enter/exit 4-Byte mode if SPI flash
-    // device is currently operated in 3-Bytes mode.
-    //
   }
 
   // Fill DummyBytes
@@ -181,6 +193,10 @@ InternalReadStatus (
                               0,
                               NULL
                               );
+  if (TransactionBufferLength == 0) {
+    return EFI_DEVICE_ERROR;
+  }
+
   Status = Instance->SpiIo->Transaction (
                               Instance->SpiIo,
                               SPI_TRANSACTION_WRITE_THEN_READ,
@@ -223,6 +239,10 @@ SetWel (
                               0,
                               NULL
                               );
+  if (TransactionBufferLength == 0) {
+    return EFI_DEVICE_ERROR;
+  }
+
   Status = Instance->SpiIo->Transaction (
                               Instance->SpiIo,
                               SPI_TRANSACTION_WRITE_ONLY,
@@ -432,7 +452,7 @@ GetFlashId (
   SPI_NOR_FLASH_INSTANCE  *Instance;
   UINT32                  TransactionBufferLength;
 
-  DEBUG ((DEBUG_INFO, "%a: Entry\n", __func__));
+  DEBUG ((DEBUG_VERBOSE, "%a: Entry\n", __func__));
 
   if (Buffer == NULL) {
     return EFI_INVALID_PARAMETER;
@@ -454,6 +474,10 @@ GetFlashId (
                                 0,
                                 NULL
                                 );
+    if (TransactionBufferLength == 0) {
+      return EFI_DEVICE_ERROR;
+    }
+
     Status = Instance->SpiIo->Transaction (
                                 Instance->SpiIo,
                                 SPI_TRANSACTION_WRITE_THEN_READ,
@@ -508,7 +532,7 @@ LfReadData (
   UINT32                  TransactionBufferLength;
   UINT32                  MaximumTransferBytes;
 
-  DEBUG ((DEBUG_INFO, "%a: Entry\n", __func__));
+  DEBUG ((DEBUG_VERBOSE, "%a: Entry\n", __func__));
 
   Status = EFI_DEVICE_ERROR;
   if ((Buffer == NULL) ||
@@ -548,6 +572,10 @@ LfReadData (
                                 0,
                                 NULL
                                 );
+    if (TransactionBufferLength == 0) {
+      return EFI_DEVICE_ERROR;
+    }
+
     Status = Instance->SpiIo->Transaction (
                                 Instance->SpiIo,
                                 SPI_TRANSACTION_WRITE_THEN_READ,
@@ -606,7 +634,7 @@ ReadData (
   UINT8                   FastReadWaitStateDummyClocks;
   UINT8                   FastReadModeClock;
 
-  DEBUG ((DEBUG_INFO, "%a: Entry, Read address = 0x%08x, Length = 0x%08x\n", __func__, FlashAddress, LengthInBytes));
+  DEBUG ((DEBUG_VERBOSE, "%a: Entry, Read address = 0x%08x, Length = 0x%08x\n", __func__, FlashAddress, LengthInBytes));
 
   Status = EFI_DEVICE_ERROR;
   if ((Buffer == NULL) ||
@@ -680,6 +708,10 @@ ReadData (
                                 0,
                                 NULL
                                 );
+    if (TransactionBufferLength == 0) {
+      return EFI_DEVICE_ERROR;
+    }
+
     Status = Instance->SpiIo->Transaction (
                                 Instance->SpiIo,
                                 SPI_TRANSACTION_WRITE_THEN_READ,
@@ -775,8 +807,11 @@ WriteStatus (
   if (!EFI_ERROR (Status)) {
     if (Instance->WriteEnableLatchRequired) {
       Status = SetWel (Instance);
-      DEBUG ((DEBUG_ERROR, "%a: set Write Enable Error.\n", __func__));
-      ASSERT_EFI_ERROR (Status);
+      if (EFI_ERROR (Status)) {
+        DEBUG ((DEBUG_ERROR, "%a: set Write Enable Error.\n", __func__));
+        ASSERT_EFI_ERROR (Status);
+      }
+
       // Check not WIP & WEL enabled
       Status = WaitWelNotWip (Instance, FixedPcdGet32 (PcdSpiNorFlashOperationDelayMicroseconds), FixedPcdGet32 (PcdSpiNorFlashFixedTimeoutRetryCount));
     }
@@ -793,6 +828,10 @@ WriteStatus (
                                   0,
                                   NULL
                                   );
+      if (TransactionBufferLength == 0) {
+        return EFI_DEVICE_ERROR;
+      }
+
       Status = Instance->SpiIo->Transaction (
                                   Instance->SpiIo,
                                   SPI_TRANSACTION_WRITE_ONLY,
@@ -852,7 +891,7 @@ WriteData (
   UINT32                  MaximumTransferBytes;
   UINT32                  SpiFlashPageSize;
 
-  DEBUG ((DEBUG_INFO, "%a: Entry: Write address = 0x%08x, Length = 0x%08x\n", __func__, FlashAddress, LengthInBytes));
+  DEBUG ((DEBUG_VERBOSE, "%a: Entry: Write address = 0x%08x, Length = 0x%08x\n", __func__, FlashAddress, LengthInBytes));
 
   Status = EFI_DEVICE_ERROR;
   if ((Buffer == NULL) ||
@@ -922,6 +961,10 @@ WriteData (
                                 Length,
                                 CurrentBuffer
                                 );
+    if (TransactionBufferLength == 0) {
+      return EFI_DEVICE_ERROR;
+    }
+
     Status = Instance->SpiIo->Transaction (
                                 Instance->SpiIo,
                                 SPI_TRANSACTION_WRITE_ONLY,
@@ -1001,7 +1044,7 @@ Erase (
   UINT64                     MaximumEraseTimeout;
   SFDP_SECTOR_REGION_RECORD  *FlashRegion;
 
-  DEBUG ((DEBUG_INFO, "%a: Entry: Erase address = 0x%08x, Block count = 0x%x\n", __func__, FlashAddress, BlockCount));
+  DEBUG ((DEBUG_VERBOSE, "%a: Entry: Erase address = 0x%08x, Block count = 0x%x\n", __func__, FlashAddress, BlockCount));
 
   Status   = EFI_DEVICE_ERROR;
   Instance = SPI_NOR_FLASH_FROM_THIS (This);
@@ -1107,6 +1150,10 @@ Erase (
                                 0,
                                 NULL
                                 );
+    if (TransactionBufferLength == 0) {
+      return EFI_DEVICE_ERROR;
+    }
+
     Status = Instance->SpiIo->Transaction (
                                 Instance->SpiIo,
                                 SPI_TRANSACTION_WRITE_ONLY,

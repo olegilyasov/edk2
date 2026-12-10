@@ -25,7 +25,6 @@
 
 [Sources]
   FdtLib.c
-  LibFdtWrapper.c
   # header Wrapper files
   limits.h
   stdbool.h
@@ -48,6 +47,10 @@
   $(FDT_LIB_PATH)/libfdt.h
   $(FDT_LIB_PATH)/libfdt_env.h
   $(FDT_LIB_PATH)/libfdt_internal.h
+
+[Sources.IA32]
+  Ia32/MathLShiftS64.c      | MSFT
+  Ia32/MathRShiftU64.c      | MSFT
 
 [Packages]
   MdePkg/MdePkg.dec

@@ -2,6 +2,8 @@
   Arm Ffa library common code.
 
   Copyright (c) 2024, Arm Limited. All rights reserved.<BR>
+  Copyright (c) Qualcomm Technologies, Inc. All rights reserved.<BR>
+
   SPDX-License-Identifier: BSD-2-Clause-Patent
 
    @par Glossary:
@@ -67,7 +69,7 @@ ArmFfaLibGetRxTxBuffers (
   }
 
   if (TxBufferSize != NULL) {
-    *TxBufferSize = PcdGet64 (PcdFfaTxRxPageCount) * EFI_PAGE_SIZE;
+    *TxBufferSize = EFI_PAGES_TO_SIZE (PcdGet64 (PcdFfaTxRxPageCount));
   }
 
   if (RxBuffer != NULL) {
@@ -75,7 +77,7 @@ ArmFfaLibGetRxTxBuffers (
   }
 
   if (RxBufferSize != NULL) {
-    *RxBufferSize = PcdGet64 (PcdFfaTxRxPageCount) * EFI_PAGE_SIZE;
+    *RxBufferSize = EFI_PAGES_TO_SIZE (PcdGet64 (PcdFfaTxRxPageCount));
   }
 
   return EFI_SUCCESS;
@@ -109,7 +111,7 @@ ArmFfaLibRxTxMap (
 
   TxBuffer   = (VOID *)(UINTN)PcdGet64 (PcdFfaTxBuffer);
   RxBuffer   = (VOID *)(UINTN)PcdGet64 (PcdFfaRxBuffer);
-  BufferSize = PcdGet64 (PcdFfaTxRxPageCount) * EFI_PAGE_SIZE;
+  BufferSize = EFI_PAGES_TO_SIZE (PcdGet64 (PcdFfaTxRxPageCount));
 
   /*
    * If someone already mapped Rx/Tx Buffers, return EFI_ALREADY_STARTED.
@@ -172,28 +174,36 @@ ErrorHandler:
 
 /**
   Unmap Rx/Tx buffer.
-  This function is only called in Exit boot service because
-  Rx/Tx buffer is registered only once per partition.
+
+  @param [in] FreeBuffers                      TRUE to free the Rx/Tx buffer pages.
 
   @retval EFI_SUCCESS
   @retval EFI_INVALID_PARAMETERS               Already unregistered
   @retval EFI_UNSUPPORTED                      Not supported
 
 **/
+STATIC
 EFI_STATUS
-EFIAPI
-ArmFfaLibRxTxUnmap (
-  IN VOID
+RxTxUnmap (
+  IN BOOLEAN  FreeBuffers
   )
 {
   EFI_STATUS    Status;
   ARM_FFA_ARGS  FfaArgs;
   VOID          *Buffers;
+  UINT16        PartId;
 
   ZeroMem (&FfaArgs, sizeof (ARM_FFA_ARGS));
 
   FfaArgs.Arg0 = ARM_FID_FFA_RXTX_UNMAP;
-  FfaArgs.Arg1 = (gPartId << ARM_FFA_SOURCE_EP_SHIFT);
+
+  /*
+   * Per Table 13.30: FFA_RXTX_UNMAP function syntax in
+   * DEN0077A_Firmware_Framework_Arm_A-profile_1.3_ALP1.pdf
+   * PartId should be set to 0 in ARM_FID_FFA_RXTX_UNMAP.
+   */
+  PartId       = 0;
+  FfaArgs.Arg1 = (PartId << ARM_FFA_SOURCE_EP_SHIFT);
 
   ArmCallFfa (&FfaArgs);
 
@@ -208,14 +218,52 @@ ArmFfaLibRxTxUnmap (
    * See ArmFfaLibRxTxMap().
    */
   Buffers = (VOID *)(UINTN)PcdGet64 (PcdFfaTxBuffer);
-  if (Buffers != NULL) {
+  if (FreeBuffers && (Buffers != NULL)) {
     FreeAlignedPages (Buffers, (PcdGet64 (PcdFfaTxRxPageCount) * 2));
   }
 
   PcdSet64S (PcdFfaTxBuffer, 0x00);
   PcdSet64S (PcdFfaRxBuffer, 0x00);
 
+  UnmapCallback ();
+
   return EFI_SUCCESS;
+}
+
+/**
+  Unmap Rx/Tx buffer and free the Rx/Tx buffer pages.
+
+  @retval EFI_SUCCESS
+  @retval EFI_INVALID_PARAMETERS               Already unregistered
+  @retval EFI_UNSUPPORTED                      Not supported
+
+**/
+EFI_STATUS
+EFIAPI
+ArmFfaLibRxTxUnmap (
+  IN VOID
+  )
+{
+  return RxTxUnmap (TRUE);
+}
+
+/**
+  Unmap Rx/Tx buffer in an Exit Boot Services notification.
+  Memory allocation services must not be used there, so the Rx/Tx buffer
+  pages are not freed. They are boot services memory reclaimed by the OS.
+
+  @retval EFI_SUCCESS
+  @retval EFI_INVALID_PARAMETERS               Already unregistered
+  @retval EFI_UNSUPPORTED                      Not supported
+
+**/
+EFI_STATUS
+EFIAPI
+ArmFfaLibRxTxUnmapOnExitBootServices (
+  IN VOID
+  )
+{
+  return RxTxUnmap (FALSE);
 }
 
 /**
@@ -231,9 +279,9 @@ UpdateRxTxBufferInfo (
   )
 {
   BufferInfo->TxBufferAddr = PcdGet64 (PcdFfaTxBuffer);
-  BufferInfo->TxBufferSize = PcdGet64 (PcdFfaTxRxPageCount) * EFI_PAGE_SIZE;
+  BufferInfo->TxBufferSize = EFI_PAGES_TO_SIZE (PcdGet64 (PcdFfaTxRxPageCount));
   BufferInfo->RxBufferAddr = PcdGet64 (PcdFfaRxBuffer);
-  BufferInfo->RxBufferSize = PcdGet64 (PcdFfaTxRxPageCount) * EFI_PAGE_SIZE;
+  BufferInfo->RxBufferSize = EFI_PAGES_TO_SIZE (PcdGet64 (PcdFfaTxRxPageCount));
 }
 
 /**
@@ -255,7 +303,7 @@ FindRxTxBufferAllocationHob (
   UINT64                BufferSize;
 
   BufferBase = (EFI_PHYSICAL_ADDRESS)PcdGet64 (PcdFfaTxBuffer);
-  BufferSize = PcdGet64 (PcdFfaTxRxPageCount) * EFI_PAGE_SIZE * 2;
+  BufferSize = EFI_PAGES_TO_SIZE (PcdGet64 (PcdFfaTxRxPageCount)) * 2;
 
   return GetRxTxBufferAllocationHob (BufferBase, BufferSize, UseGuid);
 }
@@ -283,6 +331,7 @@ RemapFfaRxTxBuffer (
   UINTN                      NewRxBuffer;
   UINTN                      MinSizeAndAlign;
   EFI_HOB_MEMORY_ALLOCATION  *RxTxBufferAllocationHob;
+  UINT16                     PartId;
 
   RxTxBufferAllocationHob = FindRxTxBufferAllocationHob (TRUE);
   if (RxTxBufferAllocationHob == NULL) {
@@ -293,7 +342,14 @@ RemapFfaRxTxBuffer (
 
   ZeroMem (&FfaArgs, sizeof (ARM_FFA_ARGS));
   FfaArgs.Arg0 = ARM_FID_FFA_RXTX_UNMAP;
-  FfaArgs.Arg1 = (gPartId << ARM_FFA_SOURCE_EP_SHIFT);
+
+  /*
+   * Per Table 13.30: FFA_RXTX_UNMAP function syntax in
+   * DEN0077A_Firmware_Framework_Arm_A-profile_1.3_ALP1.pdf
+   * PartId should be set to 0 in ARM_FID_FFA_RXTX_UNMAP.
+   */
+  PartId       = 0;
+  FfaArgs.Arg1 = (PartId << ARM_FFA_SOURCE_EP_SHIFT);
 
   ArmCallFfa (&FfaArgs);
   Status = FfaArgsToEfiStatus (&FfaArgs);
@@ -307,7 +363,7 @@ RemapFfaRxTxBuffer (
 
   NewBufferBase = (UINTN)RxTxBufferAllocationHob->AllocDescriptor.MemoryBaseAddress + BufferInfo->RemapOffset;
   NewTxBuffer   = NewBufferBase;
-  NewRxBuffer   = NewTxBuffer + (PcdGet64 (PcdFfaTxRxPageCount) * EFI_PAGE_SIZE);
+  NewRxBuffer   = NewTxBuffer + (EFI_PAGES_TO_SIZE (PcdGet64 (PcdFfaTxRxPageCount)));
 
   ZeroMem (&FfaArgs, sizeof (ARM_FFA_ARGS));
   FfaArgs.Arg0 = ARM_FID_FFA_RXTX_MAP;

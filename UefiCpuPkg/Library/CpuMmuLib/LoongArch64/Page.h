@@ -6,8 +6,7 @@
 
 **/
 
-#ifndef PAGE_H_
-#define PAGE_H_
+#pragma once
 
 #define INVALID_PAGE  0
 
@@ -17,10 +16,8 @@
 #define LEVEL2  2
 #define LEVEL1  1
 
-#define PTE_ATTRIBUTES_MASK  0x600000000000007EULL
+#define PTE_ATTRIBUTES_MASK  0x60000000000001FEULL
 
 #define PTE_PPN_MASK              0xFFFFFFFFF000ULL
 #define PTE_PPN_SHIFT             EFI_PAGE_SHIFT
 #define LOONGARCH_MMU_PAGE_SHIFT  EFI_PAGE_SHIFT
-
-#endif // PAGE_H_

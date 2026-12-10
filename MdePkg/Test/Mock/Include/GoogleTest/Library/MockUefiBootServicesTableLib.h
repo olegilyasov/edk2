@@ -2,11 +2,11 @@
   Google Test mocks for UefiBootServicesTableLib
 
   Copyright (c) Microsoft Corporation.
+  Copyright (C) 2026 Advanced Micro Devices, Inc. All rights reserved.
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 
-#ifndef MOCK_UEFI_BOOT_SERVICES_TABLE_LIB_H_
-#define MOCK_UEFI_BOOT_SERVICES_TABLE_LIB_H_
+#pragma once
 
 #include <Library/GoogleTestLib.h>
 #include <Library/FunctionMockLib.h>
@@ -56,11 +56,52 @@ struct MockUefiBootServicesTableLib {
     );
 
   MOCK_FUNCTION_DECLARATION (
+    VOID,
+    gBS_SetMem,
+    (IN VOID   *Buffer,
+     IN UINTN  Size,
+     IN UINT8  Value)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gBS_LocateHandleBuffer,
+    (IN     EFI_LOCATE_SEARCH_TYPE  SearchType,
+     IN     EFI_GUID                *Protocol  OPTIONAL,
+     IN     VOID                    *SearchKey  OPTIONAL,
+     OUT    UINTN                   *NoHandles,
+     OUT    EFI_HANDLE              **Buffer)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
     EFI_STATUS,
     gBS_LocateProtocol,
     (IN  EFI_GUID *Protocol,
      IN  VOID      *Registration  OPTIONAL,
      OUT VOID      **Interface)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gBS_RegisterProtocolNotify,
+    (IN  EFI_GUID  *Protocol,
+     IN  EFI_EVENT Event,
+     OUT VOID      **Registration)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gBS_SignalEvent,
+    (IN EFI_EVENT Event)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gBS_InstallProtocolInterface,
+    (IN OUT EFI_HANDLE          *Handle,
+     IN     EFI_GUID            *Protocol,
+     IN     EFI_INTERFACE_TYPE  InterfaceType,
+     IN     VOID                *Interface)
     );
 
   MOCK_FUNCTION_DECLARATION (
@@ -101,6 +142,25 @@ struct MockUefiBootServicesTableLib {
      IN  EFI_HANDLE  AgentHandle,
      IN  EFI_HANDLE  ControllerHandle)
     );
-};
 
-#endif // MOCK_UEFI_BOOT_SERVICES_TABLE_LIB_H_
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gBS_InstallConfigurationTable,
+    (IN EFI_GUID  *Guid,
+     IN VOID      *Table)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gBS_AllocatePool,
+    (IN  EFI_MEMORY_TYPE  PoolType,
+     IN  UINTN            Size,
+     OUT VOID             **Buffer)
+    );
+
+  MOCK_FUNCTION_DECLARATION (
+    EFI_STATUS,
+    gBS_FreePool,
+    (IN VOID  *Buffer)
+    );
+};

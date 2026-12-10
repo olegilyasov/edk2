@@ -9,8 +9,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
 
-#ifndef CRYPT_PKCS7_INTERNAL_H_
-#define CRYPT_PKCS7_INTERNAL_H_
+#pragma once
 
 #include "InternalCryptLib.h"
 
@@ -18,6 +17,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #include "mbedtls/asn1.h"
 #include "mbedtls/asn1write.h"
 #include "mbedtls/x509.h"
+#include "x509_internal.h"
 #include "mbedtls/x509_crt.h"
 
 ///
@@ -30,6 +30,11 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #define MBEDTLS_OID_PKCS7_SIGNED_AND_ENVELOPED_DATA  MBEDTLS_OID_PKCS7 "\x04"
 #define MBEDTLS_OID_PKCS7_DIGESTED_DATA              MBEDTLS_OID_PKCS7 "\x05"
 #define MBEDTLS_OID_PKCS7_ENCRYPTED_DATA             MBEDTLS_OID_PKCS7 "\x06"
+
+///
+/// id-RSAES-OAEP ::= { pkcs-1 7 }
+///
+#define MBEDTLS_OID_RSAES_OAEP  MBEDTLS_OID_PKCS1 "\x07"
 
 ///
 /// PKCS7 SignerInfo type
@@ -84,5 +89,3 @@ typedef struct MbedtlsPkcs7 {
         else                                            \
             (g) += Ret;                                 \
     } while( 0 )
-
-#endif

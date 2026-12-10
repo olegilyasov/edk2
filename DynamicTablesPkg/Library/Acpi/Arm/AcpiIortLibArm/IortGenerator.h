@@ -10,8 +10,16 @@
     - Std or STD - Standard
 **/
 
-#ifndef IORT_GENERATOR_H_
-#define IORT_GENERATOR_H_
+#pragma once
+
+#define IWB_DEV_NAME_SIZE  (AML_NAME_SEG_SIZE + 1)
+#define IWB_DEV_PATH_SIZE  (IWB_DEV_NAME_SIZE + 6)      /* "\\_SB_." */
+
+/** According to GICv5 spec, maximum wires per IWB instance is 65,336.
+    Therefore, it's reasonable to set the maximum number of IWB instance
+    as 16.
+*/
+#define MAX_IWB_COUNT  (16)
 
 #pragma pack(1)
 
@@ -42,6 +50,38 @@ typedef struct AcpiIortGenerator {
   IORT_NODE_INDEXER       *NodeIndexer;
 } ACPI_IORT_GENERATOR;
 
-#pragma pack()
+/** Build a SSDT table describing the IWB device.
 
-#endif // IORT_GENERATOR_H_
+  The table created by this function must be freed by FreeSimpleIwbDeviceTable.
+
+  @param [in]  Idx              Index to generate device name.
+  @param [in]  IwbInfo          IWB device info to describe in the SSDT table.
+  @param [out] Table            If success, pointer to the created SSDT table.
+
+  @retval EFI_SUCCESS            Table generated successfully.
+  @retval EFI_INVALID_PARAMETER  A parameter is invalid.
+  @retval EFI_NOT_FOUND          Could not find information.
+  @retval EFI_OUT_OF_RESOURCES   Could not allocate memory.
+**/
+EFI_STATUS
+EFIAPI
+BuildIwbDeviceTable (
+  IN        UINT32                       Idx,
+  IN  CONST CM_ARM_GIC_IWB_INFO          *IwbInfo,
+  OUT       EFI_ACPI_DESCRIPTION_HEADER  **Table
+  );
+
+/** Free an Iwb device table previously created by
+    the BuildIwbDeviceTable function.
+
+  @param [in] Table   Pointer to a Iwb Device table allocated by
+                      the BuildIwbDeviceTable function.
+
+**/
+VOID
+EFIAPI
+FreeIwbDeviceTable (
+  IN EFI_ACPI_DESCRIPTION_HEADER  *Table
+  );
+
+#pragma pack()

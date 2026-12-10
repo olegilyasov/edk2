@@ -8,18 +8,19 @@
 .align 3
 
 #include <AsmMacroLib.h>
-#include <IndustryStandard/ArmStdSmc.h>
 #include <Library/ArmLib.h>
 
 #include "MpServicesInternal.h"
 
-GCC_ASM_IMPORT (gApStacksBase)
 GCC_ASM_IMPORT (gProcessorIDs)
 GCC_ASM_IMPORT (ApProcedure)
-GCC_ASM_IMPORT (gApStackSize)
+GCC_ASM_IMPORT (ApCpuOff)
 GCC_ASM_IMPORT (gTcr)
 GCC_ASM_IMPORT (gTtbr0)
 GCC_ASM_IMPORT (gMair)
+GCC_ASM_IMPORT (gHcr)
+GCC_ASM_IMPORT (ArmWriteHcr)
+GCC_ASM_IMPORT (ArmEnableVFP)
 
 GCC_ASM_EXPORT (ApEntryPoint)
 
@@ -29,12 +30,25 @@ GCC_ASM_EXPORT (ApEntryPoint)
 //   VOID
 //   );
 ASM_PFX(ApEntryPoint):
+  // x0 contains the context_id passed to PSCI CPU_ON by DispatchCpu, which is
+  // the top of this AP's stack. Keep it in a callee-saved register.
+  mov x19, x0
+
+  // Restore HCR_EL2 when running at EL2
+  EL1_OR_EL2(x1)
+1:
+  b     3f
+2:
+  LDR_LIT(x0, gHcr)
+  bl ArmWriteHcr
+
+3:
   // Configure the MMU and caches
-  ldr x0, gTcr
+  LDR_LIT(x0, gTcr)
   bl ArmSetTCR
-  ldr x0, gTtbr0
+  LDR_LIT(x0, gTtbr0)
   bl ArmSetTTBR0
-  ldr x0, gMair
+  LDR_LIT(x0, gMair)
   bl ArmSetMAIR
   bl ArmDisableAlignmentCheck
   bl ArmEnableStackAlignmentCheck
@@ -46,7 +60,7 @@ ASM_PFX(ApEntryPoint):
   // Mask the non-affinity bits
   bic x0, x0, 0x00ff000000
   and x0, x0, 0xffffffffff
-  ldr x1, gProcessorIDs
+  LDR_LIT(x1, gProcessorIDs)
   mov x2, 0                   // x2 = processor index
 
 // Find index in gProcessorIDs for current processor
@@ -58,17 +72,17 @@ ASM_PFX(ApEntryPoint):
   cmp x0, x3                  // if mpidr_el1 != gProcessorIDs[x] then loop
   bne 1b
 
-// Calculate stack address
-  // x2 contains the index for the current processor plus 1
-  ldr x0, gApStacksBase
-  ldr x1, gApStackSize
-  mul x3, x2, x1              // x3 = (ProcessorIndex + 1) * gApStackSize
-  add sp, x0, x3              // sp = gApStacksBase + x3
+  mov sp, x19                 // stack passed by DispatchCpu
   mov x29, xzr
+  bl ArmEnableVFP             // Do not trap SIMD instructions
   bl ApProcedure              // doesn't return
 
 ProcessorNotFound:
-// Turn off the processor
-  MOV32 (w0, ARM_SMC_ID_PSCI_CPU_OFF)
-  smc #0
+// Not expected to be reached: only processors listed in gProcessorIDs are
+// started with ApEntryPoint. Turn off the processor through ApCpuOff, which
+// needs a stack, so use the stack passed by DispatchCpu.
+  mov sp, x19
+  mov x29, xzr
+  bl ArmEnableVFP             // Do not trap SIMD instructions
+  bl ApCpuOff                 // doesn't return
   b .

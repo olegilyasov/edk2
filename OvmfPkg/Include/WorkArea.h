@@ -7,8 +7,7 @@
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 
-#ifndef __OVMF_WORK_AREA_H__
-#define __OVMF_WORK_AREA_H__
+#pragma once
 
 #include <ConfidentialComputingGuestAttr.h>
 #include <IndustryStandard/Tpm20.h>
@@ -41,6 +40,13 @@ typedef struct _CONFIDENTIAL_COMPUTING_WORK_AREA_HEADER {
 // any changes must stay in sync with its usage.
 //
 typedef struct _SEC_SEV_ES_WORK_AREA {
+  //
+  // AP jump table - must be offset 0 since the AP's initial RIP points
+  // here. This buffer must at least be the size of struct SEV_ES_AP_JMP_FAR.
+  // See SetSevEsJumpTable()
+  //
+  UINT8     ApJumpBuffer[16];
+
   //
   // Hold the SevStatus MSR value read by OvmfPkg/ResetVector/Ia32/AmdSev.c
   //
@@ -121,5 +127,3 @@ typedef union {
   SEV_WORK_AREA                              SevWorkArea;
   TDX_WORK_AREA                              TdxWorkArea;
 } OVMF_WORK_AREA;
-
-#endif

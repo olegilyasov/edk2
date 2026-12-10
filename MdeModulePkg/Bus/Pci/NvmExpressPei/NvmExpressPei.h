@@ -8,8 +8,7 @@
 
 **/
 
-#ifndef _NVM_EXPRESS_PEI_H_
-#define _NVM_EXPRESS_PEI_H_
+#pragma once
 
 #include <PiPei.h>
 
@@ -27,6 +26,7 @@
 
 #include <Library/DebugLib.h>
 #include <Library/PeiServicesLib.h>
+#include <Library/BaseLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/IoLib.h>
@@ -398,5 +398,3 @@ NvmeHostControllerPpiInstallationCallback (
   IN EFI_PEI_NOTIFY_DESCRIPTOR  *NotifyDescriptor,
   IN VOID                       *Ppi
   );
-
-#endif
